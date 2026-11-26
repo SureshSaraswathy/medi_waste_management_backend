@@ -400,6 +400,7 @@ INSERT INTO endpoint_feature_map (http_method, route_pattern, feature_code, exem
   ('GET', '/barcode-labels/:id', 'TRANSACTION.BARCODE_GENERATION.VIEW|TRANSACTION.BARCODE_LIST.VIEW', NULL, 'EXPLICIT', 'barcode-label', 'BARCODE_LABEL_VIEW', 'DIRECT', 'transaction', 'barcode_labels', 'barcode_label_id', 'id', NULL, FALSE, FALSE, FALSE),
   ('PATCH', '/barcode-labels/:id', 'TRANSACTION.BARCODE_LIST.EDIT', NULL, 'DERIVED', 'barcode-label', 'BARCODE_LABEL_UPDATE', 'DIRECT', 'transaction', 'barcode_labels', 'barcode_label_id', 'id', NULL, FALSE, FALSE, FALSE),
   ('DELETE', '/barcode-labels/:id', 'TRANSACTION.BARCODE_LIST.DELETE', NULL, 'DERIVED', 'barcode-label', 'BARCODE_LABEL_DELETE', 'DIRECT', 'transaction', 'barcode_labels', 'barcode_label_id', 'id', NULL, FALSE, FALSE, FALSE),
+  ('GET', '/branding/access', NULL, 'Application Branding (SuperAdmin only, not licensable)', 'EXEMPT', 'branding', NULL, NULL, NULL, NULL, NULL, NULL, NULL, FALSE, FALSE, FALSE),
   ('GET', '/branding/app-logo/meta', NULL, 'Application Branding (SuperAdmin only, not licensable)', 'EXEMPT', 'branding', NULL, NULL, NULL, NULL, NULL, NULL, NULL, FALSE, FALSE, FALSE),
   ('GET', '/branding/app-logo', NULL, 'Application Branding (SuperAdmin only, not licensable)', 'EXEMPT', 'branding', NULL, NULL, NULL, NULL, NULL, NULL, NULL, FALSE, FALSE, FALSE),
   ('POST', '/branding/app-logo', NULL, 'Application Branding (SuperAdmin only, not licensable)', 'EXEMPT', 'branding', NULL, NULL, NULL, NULL, NULL, NULL, NULL, FALSE, FALSE, FALSE),

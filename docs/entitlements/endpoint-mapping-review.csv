@@ -39,6 +39,7 @@
 "GET","/barcode-labels/:id","barcode-label","findOne","BARCODE_LABEL_VIEW","EXPLICIT","TRANSACTION.BARCODE_GENERATION.VIEW | TRANSACTION.BARCODE_LIST.VIEW","","DIRECT","barcode_labels","",""
 "PATCH","/barcode-labels/:id","barcode-label","update","BARCODE_LABEL_UPDATE","DERIVED","TRANSACTION.BARCODE_LIST.EDIT","","DIRECT","barcode_labels","",""
 "DELETE","/barcode-labels/:id","barcode-label","remove","BARCODE_LABEL_DELETE","DERIVED","TRANSACTION.BARCODE_LIST.DELETE","","DIRECT","barcode_labels","",""
+"GET","/branding/access","branding","access","","EXEMPT","","Application Branding (SuperAdmin only, not licensable)","","","",""
 "GET","/branding/app-logo/meta","branding","meta","","EXEMPT","","Application Branding (SuperAdmin only, not licensable)","","","",""
 "GET","/branding/app-logo","branding","getLogo","","EXEMPT","","Application Branding (SuperAdmin only, not licensable)","","","",""
 "POST","/branding/app-logo","branding","upload","","EXEMPT","","Application Branding (SuperAdmin only, not licensable)","","","",""
