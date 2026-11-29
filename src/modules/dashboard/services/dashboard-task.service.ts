@@ -45,11 +45,11 @@ export class DashboardTaskService {
    * Get pending approvals
    * READ-ONLY query - does not modify business logic
    */
-  async getPendingApprovals(): Promise<DashboardTaskDto[]> {
+  async getPendingApprovals(companyId?: string): Promise<DashboardTaskDto[]> {
     // Query invoices that need approval (status = Generated)
     const invoices = await this.invoiceRepository.find({
       where: {
-        isDeleted: false,
+        isDeleted: false, ...(companyId ? { companyId } : {}),
         status: InvoiceStatus.DUE,
       },
       order: { createdOn: 'DESC' },
@@ -82,13 +82,13 @@ export class DashboardTaskService {
    * Get payment overdue alerts
    * READ-ONLY query - does not modify business logic
    */
-  async getPaymentOverdueAlerts(): Promise<DashboardAlertDto[]> {
+  async getPaymentOverdueAlerts(companyId?: string): Promise<DashboardAlertDto[]> {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
     const overdueInvoices = await this.invoiceRepository.find({
       where: {
-        isDeleted: false,
+        isDeleted: false, ...(companyId ? { companyId } : {}),
         status: InvoiceStatus.DUE,
       },
     });

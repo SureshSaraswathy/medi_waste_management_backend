@@ -3,6 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource, Repository } from 'typeorm';
 import { AgreementEntity } from '../transaction/agreement.entity';
+import { ContractEntity } from '../../../contract/infrastructure/transaction/contract.entity';
 import { IAgreementRepository } from '../../domain/interfaces/agreement.repository.interface';
 import { Agreement } from '../../domain/entities/agreement.domain.entity';
 
@@ -15,9 +16,30 @@ export class AgreementRepository implements IAgreementRepository {
     private readonly dataSource: DataSource,
   ) {}
 
-  async findAll(contractId?: string, status?: string): Promise<Agreement[]> {
+  async getContractCompanyId(contractId: string): Promise<string | null> {
+    const row = await this.dataSource.createQueryBuilder()
+      .select('c.companyId', 'companyId').from(ContractEntity, 'c')
+      .where('c.contractId = :contractId', { contractId }).getRawOne();
+    return row && row.companyId ? String(row.companyId) : null;
+  }
+
+  async getAgreementCompanyId(agreementId: string): Promise<string | null> {
+    const row = await this.dataSource.createQueryBuilder()
+      .select('c.companyId', 'companyId').from(AgreementEntity, 'a')
+      .innerJoin(ContractEntity, 'c', 'c.contractId = a.contractId')
+      .where('a.agreementId = :agreementId', { agreementId }).getRawOne();
+    return row && row.companyId ? String(row.companyId) : null;
+  }
+
+  async findAll(contractId?: string, status?: string, companyId?: string): Promise<Agreement[]> {
     const query = this.repository.createQueryBuilder('agreement')
       .where('agreement.isDeleted = :isDeleted', { isDeleted: false });
+
+    if (companyId) {
+      // agreements carry no company column: the owner is the company of the agreement's contract
+      query.innerJoin(ContractEntity, 'contract', 'contract.contractId = agreement.contractId')
+        .andWhere('contract.companyId = :companyId', { companyId });
+    }
 
     if (contractId) {
       query.andWhere('agreement.contractId = :contractId', { contractId });

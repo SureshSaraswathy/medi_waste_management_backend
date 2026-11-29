@@ -30,6 +30,7 @@ export class CostAnalysisReportQueryService {
 
   async getCostAnalysisReport(
     filters: CostAnalysisReportRequestDto,
+    companyId?: string,
   ): Promise<CostAnalysisReportResponseDto> {
     const option = (filters.option || 'All') as CostOption;
     const routeId = (filters.routeId || '').trim();
@@ -43,7 +44,7 @@ export class CostAnalysisReportQueryService {
       throw new BadRequestException('From date cannot be later than To date');
     }
 
-    const routeOptions = await this.getRouteOptions();
+    const routeOptions = await this.getRouteOptions(companyId);
 
     const rows = await this.routeAssignmentRepository
       .createQueryBuilder('ra')
@@ -67,6 +68,7 @@ export class CostAnalysisReportQueryService {
       .andWhere(routeId && routeId !== 'All' ? 'ra.route_id = :routeId' : '1=1', {
         routeId,
       })
+      .andWhere(companyId ? 'ra.company_id = :companyId' : '1=1', companyId ? { companyId } : {})
       .groupBy('ra.assignment_date')
       .orderBy('ra.assignment_date', 'ASC')
       .getRawMany();
@@ -115,9 +117,9 @@ export class CostAnalysisReportQueryService {
     };
   }
 
-  private async getRouteOptions(): Promise<Array<{ routeId: string; routeName: string }>> {
+  private async getRouteOptions(companyId?: string): Promise<Array<{ routeId: string; routeName: string }>> {
     const routes = await this.routeRepository.find({
-      where: { isDeleted: false },
+      where: { isDeleted: false, ...(companyId ? { companyId } : {}) },
       order: { routeName: 'ASC' },
     });
     return routes.map((route) => ({

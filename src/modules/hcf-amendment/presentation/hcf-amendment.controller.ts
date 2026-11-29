@@ -22,6 +22,8 @@ import { CreateHcfAmendmentDto } from '../application/dto/create-hcf-amendment.d
 import { UpdateHcfAmendmentDto } from '../application/dto/update-hcf-amendment.dto';
 import { HcfAmendmentResponseDto } from '../application/dto/hcf-amendment-response.dto';
 import { RequirePermissions } from '../../auth/decorators/require-permissions.decorator';
+import { EntitlementService } from '../../entitlement/application/entitlement.service';
+import { TenantOwnershipService } from '../../entitlement/application/tenant-ownership.service';
 import { PermissionsGuard } from '../../auth/guards/permissions.guard';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { AuditLogInterceptor } from '../../user/presentation/interceptors/audit-log.interceptor';
@@ -36,12 +38,16 @@ export class HcfAmendmentController {
     private readonly getAllHcfAmendmentsUseCase: GetAllHcfAmendmentsUseCase,
     private readonly updateHcfAmendmentUseCase: UpdateHcfAmendmentUseCase,
     private readonly deleteHcfAmendmentUseCase: DeleteHcfAmendmentUseCase,
+    private readonly entitlements: EntitlementService,
+    private readonly ownership: TenantOwnershipService,
   ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions('HCF_AMENDMENT_CREATE')
   async create(@Body() createHcfAmendmentDto: CreateHcfAmendmentDto, @Request() req: any) {
+    // the HCF the amendment is attached to must be the caller's (an amendment is owned through its HCF)
+    await this.assertOwnsHcf(req.user, createHcfAmendmentDto.hcfId, 'POST /hcf-amendments');
     const hcfAmendment = await this.createHcfAmendmentUseCase.execute(
       createHcfAmendmentDto,
       req.user?.userId,
@@ -55,13 +61,21 @@ export class HcfAmendmentController {
 
   @Get()
   @RequirePermissions('HCF_AMENDMENT_VIEW')
-  async findAll(@Query('hcfId') hcfId?: string, @Query('activeOnly') activeOnly?: string) {
-    const hcfAmendments = await this.getAllHcfAmendmentsUseCase.execute(hcfId, activeOnly === 'true');
+  async findAll(@Query('hcfId') hcfId?: string, @Query('activeOnly') activeOnly?: string, @Request() req?: any) {
+    if (hcfId) await this.assertOwnsHcf(req?.user, hcfId, 'GET /hcf-amendments');
+    const companyId = await this.entitlements.resolveTenant(req?.user, undefined, 'GET /hcf-amendments');
+    const hcfAmendments = await this.getAllHcfAmendmentsUseCase.execute(hcfId, activeOnly === 'true', companyId);
     return {
       success: true,
       data: hcfAmendments.map((h) => this.toResponseDto(h)),
       message: 'HCF Amendments retrieved successfully',
     };
+  }
+
+  private async assertOwnsHcf(user: any, hcfId: string, route: string): Promise<void> {
+    const owners = await this.ownership.ownersOfRefs('hcf', [hcfId]);
+    // an unknown HCF is left to the use case (404 / 400 as before); a known one must belong to the caller
+    if (owners.has(hcfId)) await this.entitlements.assertOwnsRecord(user, owners.get(hcfId), route, 'hcf');
   }
 
   @Get(':id')

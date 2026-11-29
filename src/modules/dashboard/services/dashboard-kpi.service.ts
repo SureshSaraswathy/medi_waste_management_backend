@@ -27,9 +27,9 @@ export class DashboardKpiService {
    * Get total invoices count
    * READ-ONLY query - does not modify business logic
    */
-  async getTotalInvoices(): Promise<DashboardKpiResponseDto> {
+  async getTotalInvoices(companyId?: string): Promise<DashboardKpiResponseDto> {
     const count = await this.invoiceRepository.count({
-      where: { isDeleted: false },
+      where: { isDeleted: false, ...(companyId ? { companyId } : {}) },
     });
 
     return {
@@ -43,10 +43,10 @@ export class DashboardKpiService {
    * Get pending invoices count
    * READ-ONLY query - does not modify business logic
    */
-  async getPendingInvoices(): Promise<DashboardKpiResponseDto> {
+  async getPendingInvoices(companyId?: string): Promise<DashboardKpiResponseDto> {
     const count = await this.invoiceRepository.count({
       where: {
-        isDeleted: false,
+        isDeleted: false, ...(companyId ? { companyId } : {}),
         status: InvoiceStatus.DUE,
       },
     });
@@ -67,11 +67,12 @@ export class DashboardKpiService {
    * Get total revenue
    * READ-ONLY query - does not modify business logic
    */
-  async getTotalRevenue(): Promise<DashboardKpiResponseDto> {
+  async getTotalRevenue(companyId?: string): Promise<DashboardKpiResponseDto> {
     const result = await this.invoiceRepository
       .createQueryBuilder('invoice')
       .select('COALESCE(SUM(invoice.invoiceValue), 0)', 'total')
       .where('invoice.isDeleted = :isDeleted', { isDeleted: false })
+      .andWhere(companyId ? 'invoice.companyId = :companyId' : '1=1', companyId ? { companyId } : {})
       .getRawOne();
 
     const total = parseFloat(result?.total || '0');
@@ -88,10 +89,10 @@ export class DashboardKpiService {
    * Get pending payments count
    * READ-ONLY query - does not modify business logic
    */
-  async getPendingPayments(): Promise<DashboardKpiResponseDto> {
+  async getPendingPayments(companyId?: string): Promise<DashboardKpiResponseDto> {
     const count = await this.paymentRepository.count({
       where: {
-        isDeleted: false,
+        isDeleted: false, ...(companyId ? { companyId } : {}),
         status: PaymentStatus.PENDING,
       },
     });
@@ -107,7 +108,7 @@ export class DashboardKpiService {
    * Get receipts count for today
    * READ-ONLY query - does not modify business logic
    */
-  async getReceiptsToday(): Promise<DashboardKpiResponseDto> {
+  async getReceiptsToday(companyId?: string): Promise<DashboardKpiResponseDto> {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
     const tomorrow = new Date(today);
@@ -116,6 +117,7 @@ export class DashboardKpiService {
     const count = await this.paymentRepository
       .createQueryBuilder('payment')
       .where('payment.isDeleted = :isDeleted', { isDeleted: false })
+      .andWhere(companyId ? 'payment.companyId = :companyId' : '1=1', companyId ? { companyId } : {})
       .andWhere('payment.status = :status', { status: PaymentStatus.COMPLETED })
       .andWhere('payment.paymentDate >= :today', { today })
       .andWhere('payment.paymentDate < :tomorrow', { tomorrow })

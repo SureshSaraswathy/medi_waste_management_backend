@@ -17,10 +17,13 @@ export class HcfWasteCollectionHistoryQueryService {
 
   async getReport(
     filters: HcfWasteCollectionHistoryRequestDto,
+    companyId?: string,
   ): Promise<HcfWasteCollectionHistoryResponseDto> {
     const qb = this.wasteTransactionRepository
       .createQueryBuilder('wt')
       .where('wt.is_deleted = false');
+
+    if (companyId) qb.andWhere('wt.company_id = :companyId', { companyId });
 
     if (filters.hcfId?.trim()) {
       qb.andWhere('wt.hcf_id = :hcfId', { hcfId: filters.hcfId.trim() });

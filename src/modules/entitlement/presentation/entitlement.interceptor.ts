@@ -3,7 +3,7 @@ import { defer, Observable } from 'rxjs';
 import { mergeMap } from 'rxjs/operators';
 import { normalizeRoute } from '../domain/entitlement.rules';
 import { EntitlementService, RolloutMode } from '../application/entitlement.service';
-import { TenantOwnershipService } from '../application/tenant-ownership.service';
+import { BODY_REF_FIELDS, TenantOwnershipService } from '../application/tenant-ownership.service';
 import { EndpointMapRow } from '../infrastructure/entitlement.repository';
 
 type Post = ((data: any) => any | Promise<any>) | null;
@@ -109,6 +109,21 @@ export class EntitlementInterceptor implements NestInterceptor {
       const b = req.body.companyId;
       if (b && String(b) !== tenant) mismatch('body companyId differs from your customer');
       else if (!b && mode === 'ENFORCE') req.body.companyId = tenant;
+    }
+
+    // every company-owned record the BODY points at (hcfId, routeId, vehicleId, contractId, invoiceId ...) must be the caller's:
+    // validating companyId alone does not validate these identifiers
+    if ((req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH') && req.body && typeof req.body === 'object') {
+      for (const [field, kind] of Object.entries(BODY_REF_FIELDS)) {
+        const value = req.body[field];
+        if (value === undefined || value === null) continue;
+        const ids = (Array.isArray(value) ? value : [value]).filter((x) => typeof x === 'string');
+        if (!ids.length) continue;
+        const owners = await this.ownership.ownersOfRefs(kind, ids);
+        let foreign = false;
+        for (const owner of owners.values()) if (owner && owner !== tenant) { foreign = true; break; }
+        if (foreign) mismatch(`${field} belongs to a different customer`);
+      }
     }
 
     // the record addressed by the path must belong to the caller's company

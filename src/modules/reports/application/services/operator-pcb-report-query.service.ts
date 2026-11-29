@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable } from '@nestjs/common';
+import { TenantOwnershipService } from '../../../entitlement/application/tenant-ownership.service';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { WasteTransactionEntity } from '../../../waste-transaction/infrastructure/transaction/waste-transaction.entity';
@@ -13,9 +14,10 @@ export class OperatorPcbReportQueryService {
     private readonly wasteTransactionRepository: Repository<WasteTransactionEntity>,
     @InjectRepository(VehicleWasteCollectionEntity, 'transaction')
     private readonly vehicleWasteCollectionRepository: Repository<VehicleWasteCollectionEntity>,
+    private readonly ownership: TenantOwnershipService,
   ) {}
 
-  async getReport(filters: OperatorPcbReportRequestDto): Promise<OperatorPcbReportResponseDto> {
+  async getReport(filters: OperatorPcbReportRequestDto, companyId?: string): Promise<OperatorPcbReportResponseDto> {
     const fromDate = (filters.fromDate || '').trim();
     const toDate = (filters.toDate || '').trim();
     const option = (filters.option || 'Operator PCB Report').trim();
@@ -35,10 +37,13 @@ export class OperatorPcbReportQueryService {
       .addSelect('COALESCE(SUM(wt.red_weight_kg + wt.white_weight_kg + wt.blue_weight_kg), 0)', 'collectedRwbKg')
       .where('wt.is_deleted = false')
       .andWhere('wt.pickup_date BETWEEN :fromDate AND :toDate', { fromDate, toDate })
+      .andWhere(companyId ? 'wt.company_id = :companyId' : '1=1', companyId ? { companyId } : {})
       .groupBy('wt.pickup_date')
       .orderBy('wt.pickup_date', 'ASC')
       .getRawMany();
 
+    // vehicle_waste_collections has no company column: the owner is the company of the vehicle's fleet
+    const companyVehicleIds = companyId ? await this.ownership.fleetIdsOf(companyId) : undefined;
     const treatedRaw = await this.vehicleWasteCollectionRepository
       .createQueryBuilder('vwc')
       .select("TO_CHAR(vwc.collection_date, 'YYYY-MM-DD')", 'date')
@@ -46,6 +51,7 @@ export class OperatorPcbReportQueryService {
       .addSelect('COALESCE(SUM(vwc.autoclave_weight_kg), 0)', 'treatedRwbKg')
       .where('vwc.is_deleted = false')
       .andWhere('vwc.collection_date BETWEEN :fromDate AND :toDate', { fromDate, toDate })
+      .andWhere(companyVehicleIds ? (companyVehicleIds.length ? 'vwc.vehicle_id IN (:...companyVehicleIds)' : '1=0') : '1=1', companyVehicleIds && companyVehicleIds.length ? { companyVehicleIds } : {})
       .groupBy('vwc.collection_date')
       .orderBy('vwc.collection_date', 'ASC')
       .getRawMany();

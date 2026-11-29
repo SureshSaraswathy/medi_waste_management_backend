@@ -27,10 +27,10 @@ export class DashboardTableService {
    * Get recent invoices
    * READ-ONLY query - does not modify business logic
    */
-  async getRecentInvoices(limit: number = 10): Promise<DashboardTableResponseDto> {
+  async getRecentInvoices(limit: number = 10, companyId?: string): Promise<DashboardTableResponseDto> {
     try {
       const invoices = await this.invoiceRepository.find({
-        where: { isDeleted: false },
+        where: { isDeleted: false, ...(companyId ? { companyId } : {}) },
         order: { createdOn: 'DESC' },
         take: limit,
       });
@@ -64,10 +64,10 @@ export class DashboardTableService {
    * Get recent payments
    * READ-ONLY query - does not modify business logic
    */
-  async getRecentPayments(limit: number = 10): Promise<DashboardTableResponseDto> {
+  async getRecentPayments(limit: number = 10, companyId?: string): Promise<DashboardTableResponseDto> {
     try {
       const payments = await this.paymentRepository.find({
-        where: { isDeleted: false },
+        where: { isDeleted: false, ...(companyId ? { companyId } : {}) },
         order: { createdOn: 'DESC' },
         take: limit,
       });
@@ -101,11 +101,11 @@ export class DashboardTableService {
    * Get pending receipts
    * READ-ONLY query - does not modify business logic
    */
-  async getPendingReceipts(limit: number = 10): Promise<DashboardTableResponseDto> {
+  async getPendingReceipts(limit: number = 10, companyId?: string): Promise<DashboardTableResponseDto> {
     try {
       const payments = await this.paymentRepository.find({
         where: {
-          isDeleted: false,
+          isDeleted: false, ...(companyId ? { companyId } : {}),
           receiptId: IsNull(), // Payments without receipts
         },
         order: { paymentDate: 'DESC' },

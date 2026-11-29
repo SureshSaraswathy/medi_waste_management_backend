@@ -1,5 +1,5 @@
 import {
-  anyEffective, Catalogue, CatalogueNode, effectiveSets, isCore, isEffective, isPlatformAdminUser, isReservedSuperAdminIdentity, isSuperAdminUser, normalizeRoute, planChanges, StoredFlags, validateChanges,
+  anyEffective, Catalogue, CatalogueNode, decideOwnership, decideTenantScope, effectiveSets, isCore, isEffective, isPlatformAdminUser, isReservedSuperAdminIdentity, isSuperAdminUser, normalizeRoute, planChanges, StoredFlags, validateChanges,
 } from './entitlement.rules';
 
 const n = (code: string, type: CatalogueNode['type'], parent: string | null, extra: Partial<CatalogueNode> = {}): CatalogueNode => ({
@@ -185,6 +185,59 @@ describe('reserved SuperAdmin identities', () => {
     expect(isReservedSuperAdminIdentity('', cfg)).toBe(false);
     expect(isReservedSuperAdminIdentity(null, cfg)).toBe(false);
     expect(isReservedSuperAdminIdentity(undefined, cfg)).toBe(false);
+  });
+});
+
+describe('tenant scope decision', () => {
+  const OWN = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const run = (tenantMode: any, over: any = {}) => decideTenantScope({ platform: false, tenantMode, ownCompanyId: OWN, requestedCompanyId: undefined, ...over });
+  it('platform admin is never limited, in any mode', () => {
+    for (const m of ['OFF', 'SHADOW', 'ENFORCE']) {
+      expect(run(m, { platform: true })).toEqual({ companyId: undefined, action: 'NONE' });
+      expect(run(m, { platform: true, requestedCompanyId: OTHER })).toEqual({ companyId: OTHER, action: 'NONE' });
+      expect(run(m, { platform: true, ownCompanyId: null })).toEqual({ companyId: undefined, action: 'NONE' });
+    }
+  });
+  it('OFF changes nothing for customers', () => {
+    expect(run('OFF')).toEqual({ companyId: undefined, action: 'NONE' });
+    expect(run('OFF', { requestedCompanyId: OTHER })).toEqual({ companyId: OTHER, action: 'NONE' });
+    expect(run('OFF', { ownCompanyId: null })).toEqual({ companyId: undefined, action: 'NONE' });
+  });
+  it('SHADOW keeps the request as is and logs unscoped / foreign / companyless requests', () => {
+    expect(run('SHADOW')).toEqual({ companyId: undefined, action: 'LOG', reason: 'UNSCOPED' });
+    expect(run('SHADOW', { requestedCompanyId: OTHER })).toEqual({ companyId: OTHER, action: 'LOG', reason: 'TENANT_MISMATCH' });
+    expect(run('SHADOW', { requestedCompanyId: OWN })).toEqual({ companyId: OWN, action: 'NONE' });
+    expect(run('SHADOW', { ownCompanyId: null }).action).toBe('LOG');
+  });
+  it('ENFORCE forces the own company, refuses a foreign one and fails closed without a company', () => {
+    expect(run('ENFORCE')).toEqual({ companyId: OWN, action: 'NONE' });
+    expect(run('ENFORCE', { requestedCompanyId: OWN })).toEqual({ companyId: OWN, action: 'NONE' });
+    expect(run('ENFORCE', { requestedCompanyId: OTHER })).toMatchObject({ action: 'DENY', reason: 'TENANT_MISMATCH' });
+    expect(run('ENFORCE', { ownCompanyId: null })).toMatchObject({ action: 'DENY', reason: 'NO_COMPANY' });
+    expect(run('ENFORCE', { ownCompanyId: '' })).toMatchObject({ action: 'DENY', reason: 'NO_COMPANY' });
+  });
+});
+
+describe('tenant record ownership decision', () => {
+  const OWN = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', OTHER = 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb';
+  const run = (tenantMode: any, over: any = {}) => decideOwnership({ platform: false, tenantMode, ownCompanyId: OWN, ownerCompanyId: OWN, ...over });
+  it('platform admin may act on any record, in any mode', () => {
+    for (const m of ['OFF', 'SHADOW', 'ENFORCE']) expect(run(m, { platform: true, ownerCompanyId: OTHER }).action).toBe('NONE');
+  });
+  it('OFF never blocks or logs', () => {
+    expect(run('OFF', { ownerCompanyId: OTHER }).action).toBe('NONE');
+    expect(run('OFF', { ownerCompanyId: null }).action).toBe('NONE');
+  });
+  it('SHADOW logs a foreign or ownerless record and never blocks', () => {
+    expect(run('SHADOW', { ownerCompanyId: OTHER })).toMatchObject({ action: 'LOG', reason: 'TENANT_MISMATCH' });
+    expect(run('SHADOW', { ownerCompanyId: null }).action).toBe('LOG');
+    expect(run('SHADOW').action).toBe('NONE');
+  });
+  it('ENFORCE refuses a foreign or ownerless record and a customer without company', () => {
+    expect(run('ENFORCE').action).toBe('NONE');
+    expect(run('ENFORCE', { ownerCompanyId: OTHER })).toMatchObject({ action: 'DENY', reason: 'TENANT_MISMATCH' });
+    expect(run('ENFORCE', { ownerCompanyId: undefined }).action).toBe('DENY');
+    expect(run('ENFORCE', { ownCompanyId: null })).toMatchObject({ action: 'DENY', reason: 'NO_COMPANY' });
   });
 });
 

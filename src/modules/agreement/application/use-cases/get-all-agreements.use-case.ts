@@ -9,7 +9,7 @@ export class GetAllAgreementsUseCase {
     private readonly repository: IAgreementRepository,
   ) {}
 
-  async execute(contractId?: string, status?: string): Promise<Agreement[]> {
-    return this.repository.findAll(contractId, status);
+  async execute(contractId?: string, status?: string, companyId?: string): Promise<Agreement[]> {
+    return this.repository.findAll(contractId, status, companyId);
   }
 }

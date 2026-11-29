@@ -4,6 +4,8 @@ import {
   Post,
   Body,
   Query,
+  Request,
+  ForbiddenException,
   UseGuards,
   UseInterceptors,
   BadRequestException,
@@ -12,6 +14,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { PermissionsGuard } from '../../auth/guards/permissions.guard';
 import { RequirePermissions } from '../../auth/decorators/require-permissions.decorator';
 import { AuditLogInterceptor } from '../../user/presentation/interceptors/audit-log.interceptor';
+import { EntitlementService } from '../../entitlement/application/entitlement.service';
 import { InvoiceReportQueryService } from '../application/services/invoice-report-query.service';
 import { InvoiceReportRequestDto } from '../application/dto/invoice-report-request.dto';
 import { RouteTripReportRequestDto } from '../application/dto/route-trip-report-request.dto';
@@ -60,6 +63,7 @@ export class ReportsController {
     private readonly operatorPcbReportQueryService: OperatorPcbReportQueryService,
     private readonly pcbComplianceReportQueryService: PcbComplianceReportQueryService,
     private readonly wasteCollectionSummaryReportQueryService: WasteCollectionSummaryReportQueryService,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   /**
@@ -70,10 +74,12 @@ export class ReportsController {
   @RequirePermissions('INVOICE_VIEW')
   async getInvoiceReport(
     @Body() filters: InvoiceReportRequestDto,
+    @Request() req?: any,
   ) {
     try {
       // Normalize filter DTO (map legacy fields to new fields)
       const normalizedFilters = this.normalizeFilters(filters);
+      normalizedFilters.companyId = await this.entitlements.resolveTenant(req?.user, normalizedFilters.companyId, 'POST /reports/invoices');
       
       const result = await this.invoiceReportQueryService.getInvoiceReport(normalizedFilters);
       
@@ -91,7 +97,7 @@ export class ReportsController {
         data: result,
       };
     } catch (error) {
-      if (error instanceof BadRequestException) {
+      if (error instanceof BadRequestException || error instanceof ForbiddenException) {
         throw error;
       }
       throw new BadRequestException(
@@ -108,17 +114,20 @@ export class ReportsController {
   @RequirePermissions('INVOICE_VIEW')
   async getInvoiceReportLegacy(
     @Query() query: InvoiceReportRequestDto,
+    @Request() req?: any,
   ) {
     // Convert query params to body format and call POST handler
-    return this.getInvoiceReport(query);
+    return this.getInvoiceReport(query, req);
   }
 
   @Post('route-trip')
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getRouteTripReport(
     @Body() filters: RouteTripReportRequestDto,
+    @Request() req?: any,
   ) {
-    const result = await this.routeTripReportQueryService.getRouteTripReport(filters || {});
+    const companyId = await this.entitlements.resolveTenant(req?.user, filters?.companyId, 'POST /reports/route-trip');
+    const result = await this.routeTripReportQueryService.getRouteTripReport({ ...(filters || {}), companyId });
     return {
       success: true,
       data: result,
@@ -129,16 +138,19 @@ export class ReportsController {
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getRouteTripReportLegacy(
     @Query() query: RouteTripReportRequestDto,
+    @Request() req?: any,
   ) {
-    return this.getRouteTripReport(query);
+    return this.getRouteTripReport(query, req);
   }
 
   @Post('missed-route-schedule')
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getMissedRouteScheduleReport(
     @Body() filters: MissedRouteScheduleRequestDto,
+    @Request() req?: any,
   ) {
-    const result = await this.missedRouteScheduleQueryService.getMissedRouteSchedule(filters || {});
+    const companyId = await this.entitlements.resolveTenant(req?.user, filters?.companyId, 'POST /reports/missed-route-schedule');
+    const result = await this.missedRouteScheduleQueryService.getMissedRouteSchedule({ ...(filters || {}), companyId });
     return {
       success: true,
       data: result,
@@ -149,16 +161,19 @@ export class ReportsController {
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getMissedRouteScheduleReportLegacy(
     @Query() query: MissedRouteScheduleRequestDto,
+    @Request() req?: any,
   ) {
-    return this.getMissedRouteScheduleReport(query);
+    return this.getMissedRouteScheduleReport(query, req);
   }
 
   @Post('hcf-waste-collection-history')
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getHcfWasteCollectionHistoryReport(
     @Body() filters: HcfWasteCollectionHistoryRequestDto,
+    @Request() req?: any,
   ) {
-    const result = await this.hcfWasteCollectionHistoryQueryService.getReport(filters || {});
+    const companyId = await this.entitlements.resolveTenant(req?.user, undefined, 'POST /reports/hcf-waste-collection-history');
+    const result = await this.hcfWasteCollectionHistoryQueryService.getReport(filters || {}, companyId);
     return {
       success: true,
       data: result,
@@ -169,16 +184,19 @@ export class ReportsController {
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getHcfWasteCollectionHistoryReportLegacy(
     @Query() query: HcfWasteCollectionHistoryRequestDto,
+    @Request() req?: any,
   ) {
-    return this.getHcfWasteCollectionHistoryReport(query);
+    return this.getHcfWasteCollectionHistoryReport(query, req);
   }
 
   @Post('cost-analysis')
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getCostAnalysisReport(
     @Body() filters: CostAnalysisReportRequestDto,
+    @Request() req?: any,
   ) {
-    const result = await this.costAnalysisReportQueryService.getCostAnalysisReport(filters || {});
+    const companyId = await this.entitlements.resolveTenant(req?.user, undefined, 'POST /reports/cost-analysis');
+    const result = await this.costAnalysisReportQueryService.getCostAnalysisReport(filters || {}, companyId);
     return {
       success: true,
       data: result,
@@ -189,16 +207,19 @@ export class ReportsController {
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getCostAnalysisReportLegacy(
     @Query() query: CostAnalysisReportRequestDto,
+    @Request() req?: any,
   ) {
-    return this.getCostAnalysisReport(query);
+    return this.getCostAnalysisReport(query, req);
   }
 
   @Post('hcf-ledger-statement')
   @RequirePermissions('INVOICE_VIEW')
   async getHcfLedgerStatementReport(
     @Body() filters: HcfLedgerStatementRequestDto,
+    @Request() req?: any,
   ) {
-    const result = await this.hcfLedgerStatementQueryService.getReport(filters || {});
+    const companyId = await this.entitlements.resolveTenant(req?.user, undefined, 'POST /reports/hcf-ledger-statement');
+    const result = await this.hcfLedgerStatementQueryService.getReport(filters || {}, companyId);
     return {
       success: true,
       data: result,
@@ -209,16 +230,19 @@ export class ReportsController {
   @RequirePermissions('INVOICE_VIEW')
   async getHcfLedgerStatementReportLegacy(
     @Query() query: HcfLedgerStatementRequestDto,
+    @Request() req?: any,
   ) {
-    return this.getHcfLedgerStatementReport(query);
+    return this.getHcfLedgerStatementReport(query, req);
   }
 
   @Post('operator-pcb-collection')
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getOperatorPcbReport(
     @Body() filters: OperatorPcbReportRequestDto,
+    @Request() req?: any,
   ) {
-    const result = await this.operatorPcbReportQueryService.getReport(filters || {});
+    const companyId = await this.entitlements.resolveTenant(req?.user, undefined, 'POST /reports/operator-pcb-collection');
+    const result = await this.operatorPcbReportQueryService.getReport(filters || {}, companyId);
     return {
       success: true,
       data: result,
@@ -229,16 +253,19 @@ export class ReportsController {
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getOperatorPcbReportLegacy(
     @Query() query: OperatorPcbReportRequestDto,
+    @Request() req?: any,
   ) {
-    return this.getOperatorPcbReport(query);
+    return this.getOperatorPcbReport(query, req);
   }
 
   @Post('pcb-compliance')
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getPcbComplianceReport(
     @Body() filters: PcbComplianceReportRequestDto,
+    @Request() req?: any,
   ) {
-    const result = await this.pcbComplianceReportQueryService.getReport(filters || {});
+    const companyId = await this.entitlements.resolveTenant(req?.user, undefined, 'POST /reports/pcb-compliance');
+    const result = await this.pcbComplianceReportQueryService.getReport(filters || {}, companyId);
     return {
       success: true,
       data: result,
@@ -249,16 +276,19 @@ export class ReportsController {
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getPcbComplianceReportLegacy(
     @Query() query: PcbComplianceReportRequestDto,
+    @Request() req?: any,
   ) {
-    return this.getPcbComplianceReport(query);
+    return this.getPcbComplianceReport(query, req);
   }
 
   @Post('waste-collection-summary')
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getWasteCollectionSummaryReport(
     @Body() filters: WasteCollectionSummaryReportRequestDto,
+    @Request() req?: any,
   ) {
-    const result = await this.wasteCollectionSummaryReportQueryService.getReport(filters || ({} as WasteCollectionSummaryReportRequestDto));
+    const companyId = await this.entitlements.resolveTenant(req?.user, undefined, 'POST /reports/waste-collection-summary');
+    const result = await this.wasteCollectionSummaryReportQueryService.getReport(filters || ({} as WasteCollectionSummaryReportRequestDto), companyId);
     return {
       success: true,
       data: result,
@@ -269,14 +299,16 @@ export class ReportsController {
   @RequirePermissions('WASTE_COLLECTION_VIEW')
   async getWasteCollectionSummaryReportLegacy(
     @Query() query: WasteCollectionSummaryReportRequestDto,
+    @Request() req?: any,
   ) {
-    return this.getWasteCollectionSummaryReport(query);
+    return this.getWasteCollectionSummaryReport(query, req);
   }
 
   @Post('export')
   @RequirePermissions('INVOICE_VIEW')
   async exportReport(
     @Body() body: ReportExportRequestDto,
+    @Request() req?: any,
   ) {
     const reportType = body.reportType;
     const format = body.format;
@@ -284,6 +316,7 @@ export class ReportsController {
 
     if (reportType === 'invoice') {
       const normalizedFilters = this.normalizeFilters(filters as InvoiceReportRequestDto);
+      normalizedFilters.companyId = await this.entitlements.resolveTenant(req?.user, normalizedFilters.companyId, 'POST /reports/export');
       const result = await this.invoiceReportQueryService.getInvoiceReport(normalizedFilters);
       return {
         success: true,
@@ -297,7 +330,7 @@ export class ReportsController {
 
     if (reportType === 'route-trip') {
       const result = await this.routeTripReportQueryService.getRouteTripReport(
-        filters as RouteTripReportRequestDto,
+        { ...(filters as RouteTripReportRequestDto), companyId: await this.entitlements.resolveTenant(req?.user, (filters as any).companyId, 'POST /reports/export') },
       );
       return {
         success: true,
@@ -311,7 +344,7 @@ export class ReportsController {
 
     if (reportType === 'missed-route-schedule') {
       const result = await this.missedRouteScheduleQueryService.getMissedRouteSchedule(
-        filters as MissedRouteScheduleRequestDto,
+        { ...(filters as MissedRouteScheduleRequestDto), companyId: await this.entitlements.resolveTenant(req?.user, (filters as any).companyId, 'POST /reports/export') },
       );
       return {
         success: true,
@@ -326,6 +359,7 @@ export class ReportsController {
     if (reportType === 'hcf-waste-collection-history') {
       const result = await this.hcfWasteCollectionHistoryQueryService.getReport(
         filters as HcfWasteCollectionHistoryRequestDto,
+        await this.entitlements.resolveTenant(req?.user, undefined, 'POST /reports/export'),
       );
       return {
         success: true,
@@ -340,6 +374,7 @@ export class ReportsController {
     if (reportType === 'cost-analysis') {
       const result = await this.costAnalysisReportQueryService.getCostAnalysisReport(
         filters as CostAnalysisReportRequestDto,
+        await this.entitlements.resolveTenant(req?.user, undefined, 'POST /reports/export'),
       );
       return {
         success: true,
@@ -354,6 +389,7 @@ export class ReportsController {
     if (reportType === 'hcf-ledger-statement') {
       const result = await this.hcfLedgerStatementQueryService.getReport(
         filters as HcfLedgerStatementRequestDto,
+        await this.entitlements.resolveTenant(req?.user, undefined, 'POST /reports/export'),
       );
       return {
         success: true,
@@ -368,6 +404,7 @@ export class ReportsController {
     if (reportType === 'operator-pcb-collection') {
       const result = await this.operatorPcbReportQueryService.getReport(
         filters as OperatorPcbReportRequestDto,
+        await this.entitlements.resolveTenant(req?.user, undefined, 'POST /reports/export'),
       );
       return {
         success: true,
@@ -382,6 +419,7 @@ export class ReportsController {
     if (reportType === 'pcb-compliance') {
       const result = await this.pcbComplianceReportQueryService.getReport(
         filters as PcbComplianceReportRequestDto,
+        await this.entitlements.resolveTenant(req?.user, undefined, 'POST /reports/export'),
       );
       return {
         success: true,
@@ -396,6 +434,7 @@ export class ReportsController {
     if (reportType === 'waste-collection-summary') {
       const result = await this.wasteCollectionSummaryReportQueryService.getReport(
         filters as WasteCollectionSummaryReportRequestDto,
+        await this.entitlements.resolveTenant(req?.user, undefined, 'POST /reports/export'),
       );
       return {
         success: true,

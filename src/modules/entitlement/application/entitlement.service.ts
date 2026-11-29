@@ -3,7 +3,7 @@ import { AuthJwtService } from '../../auth/services/jwt.service';
 import { ENTITLEMENT_ALL, EntitlementChangeListener, ListenConnection } from '../infrastructure/entitlement-change-listener';
 import { ConfigService } from '@nestjs/config';
 import {
-  anyEffective, Catalogue, CatalogueNode, ChangeInput, effectiveSets, isCore, isEffective, isPlatformAdminUser, isReservedSuperAdminIdentity, isSuperAdminUser, planChanges, StoredFlags, validateChanges,
+  anyEffective, Catalogue, CatalogueNode, ChangeInput, effectiveSets, isCore, isEffective, decideOwnership, decideTenantScope, isPlatformAdminUser, isReservedSuperAdminIdentity, isSuperAdminUser, planChanges, StoredFlags, TenantDecision, validateChanges,
 } from '../domain/entitlement.rules';
 import { EndpointMapRow, EntitlementRepository, ShadowEvent } from '../infrastructure/entitlement.repository';
 
@@ -104,6 +104,54 @@ export class EntitlementService implements OnModuleInit, OnModuleDestroy {
     if (this.isPlatformAdmin(user)) return undefined;
     if (!user || !user.companyId) throw new ForbiddenException('Your account is not linked to a customer.');
     return String(user.companyId);
+  }
+
+  // ------------------------------------------------------------------ tenant scoping for in-code checks (mode aware)
+  /**
+   * The company a list / report / aggregate query must be limited to. OFF: the requested company (or none) is returned as
+   * before. SHADOW: same, but an unscoped or foreign request is recorded. ENFORCE: a customer gets its own company, asking
+   * for another one is refused with 403 TENANT_MISMATCH, and a token without a company is refused. The platform
+   * administrator (designated SuperAdmin only, never a '*' holder) is never limited. `route` is "METHOD /path".
+   */
+  async resolveTenant(user: any, requestedCompanyId: string | null | undefined, route: string): Promise<string | undefined> {
+    const modes = await this.getModes();
+    const d = decideTenantScope({ platform: this.isPlatformAdmin(user), tenantMode: modes.tenantMode, ownCompanyId: user?.companyId, requestedCompanyId });
+    this.applyTenantDecision(d, user, route);
+    return d.companyId;
+  }
+
+  /** The caller may act on a record owned by `ownerCompanyId` (refused in ENFORCE when foreign or ownerless; recorded in SHADOW). */
+  async assertOwnsRecord(user: any, ownerCompanyId: string | null | undefined, route: string, detail?: string): Promise<void> {
+    const modes = await this.getModes();
+    const d = decideOwnership({ platform: this.isPlatformAdmin(user), tenantMode: modes.tenantMode, ownCompanyId: user?.companyId, ownerCompanyId });
+    this.applyTenantDecision(d, user, route, detail);
+  }
+
+  /** Same decision as assertOwnsRecord for batch work: false = skip this record (ENFORCE), nothing is thrown. */
+  async ownsRecord(user: any, ownerCompanyId: string | null | undefined, route: string, detail?: string): Promise<boolean> {
+    const modes = await this.getModes();
+    const d = decideOwnership({ platform: this.isPlatformAdmin(user), tenantMode: modes.tenantMode, ownCompanyId: user?.companyId, ownerCompanyId });
+    if (d.action === 'DENY') return false;
+    this.applyTenantDecision(d, user, route, detail);
+    return true;
+  }
+
+  private applyTenantDecision(d: TenantDecision, user: any, route: string, detail?: string): void {
+    if (d.action === 'NONE') return;
+    const sp = route.indexOf(' ');
+    const method = sp > 0 ? route.slice(0, sp) : 'GET';
+    const path = sp > 0 ? route.slice(sp + 1) : route;
+    if (d.action === 'LOG') {
+      const reason = d.reason === 'UNSCOPED' ? 'UNSCOPED_RESOURCE' : d.reason === 'NO_COMPANY' ? 'NO_COMPANY' : 'TENANT_MISMATCH';
+      this.recordShadow({ companyId: user?.companyId ? String(user.companyId) : '', method, route: path, reason, userId: user?.userId || null, detail: detail || null });
+      return;
+    }
+    throw new ForbiddenException({
+      success: false,
+      code: 'TENANT_MISMATCH',
+      message: d.reason === 'NO_COMPANY' ? 'Your account is not linked to a customer.' : 'This record belongs to a different customer.',
+      ...(detail ? { detail } : {}),
+    });
   }
 
   /**

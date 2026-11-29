@@ -9,7 +9,10 @@ export class GetAllHcfAmendmentsUseCase {
     private readonly hcfAmendmentRepository: IHcfAmendmentRepository,
   ) {}
 
-  async execute(hcfId?: string, activeOnly: boolean = false): Promise<HcfAmendment[]> {
+  async execute(hcfId?: string, activeOnly: boolean = false, companyId?: string): Promise<HcfAmendment[]> {
+    if (companyId) {
+      return this.hcfAmendmentRepository.findForCompany(companyId, { hcfId, activeOnly });
+    }
     if (hcfId) {
       return this.hcfAmendmentRepository.findByHcf(hcfId);
     }

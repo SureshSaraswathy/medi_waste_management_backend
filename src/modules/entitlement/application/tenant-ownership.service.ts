@@ -6,6 +6,36 @@ import { EndpointMapRow } from '../infrastructure/entitlement.repository';
 const IDENT = /^[a-zA-Z_][a-zA-Z0-9_]*$/;
 
 /**
+ * Company-owned records that a request body may point at. `table` / `pk` / `company_id` are the same ownership relations the
+ * endpoint map uses for the record's own routes (OWNERSHIP in scripts/entitlements/build-seed.js); a foreign id in a body
+ * would otherwise attach the caller's new record to another customer's HCF / route / vehicle / user / role ...
+ */
+export type BodyRefKind = 'hcf' | 'route' | 'fleet' | 'equipment' | 'frequency' | 'role' | 'user' | 'contract' | 'invoice' | 'payment' | 'route-assignment';
+export const BODY_REF_SOURCES: Record<BodyRefKind, { db: 'master' | 'transaction'; table: string; pk: string }> = {
+  hcf: { db: 'master', table: 'hcfs', pk: 'hcf_id' },
+  route: { db: 'master', table: 'routes', pk: 'route_id' },
+  fleet: { db: 'master', table: 'fleets', pk: 'fleet_id' },
+  equipment: { db: 'master', table: 'equipment_master', pk: 'equipment_id' },
+  frequency: { db: 'master', table: 'frequencies', pk: 'frequency_id' },
+  role: { db: 'master', table: 'roles', pk: 'role_id' },
+  user: { db: 'master', table: 'users', pk: 'user_id' },
+  contract: { db: 'transaction', table: 'contracts', pk: 'contract_id' },
+  invoice: { db: 'transaction', table: 'invoices', pk: 'invoice_id' },
+  payment: { db: 'transaction', table: 'payments', pk: 'payment_id' },
+  'route-assignment': { db: 'transaction', table: 'route_assignments', pk: 'route_assignment_id' },
+};
+/**
+ * Body fields that always name a record of the kind shown (a unique meaning per field name; `userId` is deliberately absent
+ * because it is also used for HCF accounts). Arrays are accepted. Reference data without a company (area, state, district,
+ * agreement template, PCB zone ...) is shared by design and not listed.
+ */
+export const BODY_REF_FIELDS: Record<string, BodyRefKind> = {
+  hcfId: 'hcf', hcfIds: 'hcf', routeId: 'route', vehicleId: 'fleet', fleetId: 'fleet', equipmentId: 'equipment', frequencyId: 'frequency',
+  userRoleId: 'role', roleId: 'role', driverId: 'user', pickerId: 'user', supervisorId: 'user', contractId: 'contract',
+  invoiceId: 'invoice', invoiceIds: 'invoice', paymentId: 'payment', routeAssignmentId: 'route-assignment',
+};
+
+/**
  * Looks up which company owns the record addressed by a request (GET/PUT/PATCH/DELETE on /:id).
  * The lookup rules come from endpoint_feature_map (table, key, database), never from the request.
  *
@@ -34,6 +64,35 @@ export class TenantOwnershipService {
     } catch (err: any) {
       this.logger.debug(`fleet lookup skipped: ${err?.message}`);
       return undefined; // malformed id: the controller answers as it does today
+    }
+  }
+
+  /**
+   * Owning company of each EXISTING record named by `ids` (one query). A record that does not exist is simply absent from the
+   * result (the controller answers 404 / 400 as it does today); a malformed id or a transient error decides nothing.
+   */
+  async ownersOfRefs(kind: BodyRefKind, ids: string[]): Promise<Map<string, string | null>> {
+    const out = new Map<string, string | null>();
+    const src = BODY_REF_SOURCES[kind];
+    const list = [...new Set(ids.filter((x) => typeof x === 'string' && x))].slice(0, 500);
+    if (!src || !list.length) return out;
+    try {
+      const r = await this.sources[src.db].query(`SELECT "${src.pk}" AS id, company_id FROM "${src.table}" WHERE "${src.pk}" = ANY($1::uuid[])`, [list]);
+      for (const x of r) out.set(String(x.id), x.company_id ?? null);
+    } catch (err: any) {
+      this.logger.debug(`ownership lookup skipped for ${src.table}: ${err?.message}`);
+    }
+    return out;
+  }
+
+  /** Vehicles (fleet ids) that belong to a company, for scoping tables that only reference a vehicle. */
+  async fleetIdsOf(companyId: string): Promise<string[]> {
+    try {
+      const r = await this.sources.master.query('SELECT fleet_id FROM fleets WHERE company_id = $1', [companyId]);
+      return r.map((x: any) => String(x.fleet_id));
+    } catch (err: any) {
+      this.logger.debug(`fleet list lookup skipped: ${err?.message}`);
+      return [];
     }
   }
 

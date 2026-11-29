@@ -108,6 +108,7 @@ export class BarcodeLabelRepository implements IBarcodeLabelRepository {
     startDate?: Date;
     endDate?: Date;
     includeDeleted?: boolean;
+    companyId?: string;
   }): Promise<{ data: BarcodeLabel[]; total: number; page: number; limit: number }> {
     const queryBuilder = this.barcodeLabelRepo.createQueryBuilder('label');
 
@@ -123,6 +124,11 @@ export class BarcodeLabelRepository implements IBarcodeLabelRepository {
       'label.status',
       'label.createdOn',
     ]);
+
+    // Tenant scope: only the caller's company (undefined = no limit: platform admin / rollout mode not enforcing)
+    if (params.companyId) {
+      queryBuilder.andWhere('label.companyId = :companyId', { companyId: params.companyId });
+    }
 
     // Filter by deleted status
     if (!params.includeDeleted) {
@@ -182,7 +188,7 @@ export class BarcodeLabelRepository implements IBarcodeLabelRepository {
     };
   }
 
-  async getTotalCounts(): Promise<{ total: number; barcodes: number; qrCodes: number; collected: number; deactivated: number }> {
+  async getTotalCounts(companyId?: string): Promise<{ total: number; barcodes: number; qrCodes: number; collected: number; deactivated: number }> {
     // Use a single aggregate query for better performance
     const result = await this.barcodeLabelRepo
       .createQueryBuilder('label')
@@ -192,6 +198,7 @@ export class BarcodeLabelRepository implements IBarcodeLabelRepository {
       .addSelect('SUM(CASE WHEN label.status = :collectedStatus THEN 1 ELSE 0 END)', 'collected')
       .addSelect('SUM(CASE WHEN label.status = :inactiveStatus THEN 1 ELSE 0 END)', 'deactivated')
       .where('label.isDeleted = :isDeleted', { isDeleted: false })
+      .andWhere(companyId ? 'label.companyId = :companyId' : '1=1', companyId ? { companyId } : {})
       .setParameters({
         barcodeType: BarcodeType.BARCODE,
         qrCodeType: BarcodeType.QR_CODE,

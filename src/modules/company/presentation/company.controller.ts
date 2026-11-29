@@ -199,6 +199,11 @@ export class CompanyController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermissions('COMPANY_DELETE')
   async remove(@Param('id') id: string, @Request() req: any) {
+    // Deleting a company is a platform operation: only the Application Team SuperAdmin (designated identity on a
+    // system-company token) may do it. A customer administrator, even holding '*' or COMPANY_DELETE, may not delete its company.
+    if (!isSuperAdminUser(req.user, this.configService.get('app')?.superAdmin)) {
+      throw new ForbiddenException('Only the platform administrator can delete a company');
+    }
     await this.deleteCompanyUseCase.execute(id, req.user?.userId);
   }
 

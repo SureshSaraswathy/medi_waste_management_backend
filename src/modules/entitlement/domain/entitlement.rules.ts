@@ -220,6 +220,49 @@ export function isPlatformAdminUser(user: any, cfg?: { userId?: string; email?: 
   return isSuperAdminUser(user, cfg);
 }
 
+// ---------------------------------------------------------------------------------------------------------------------
+// Tenant scoping decisions (pure). The caller's company comes from the verified JWT, never from the request.
+//   platform admin  : unrestricted in every mode (the requested company, if any, is honoured as is)
+//   OFF             : nothing changes
+//   SHADOW          : nothing changes, but a request that was not limited to the caller's company is recorded
+//   ENFORCE         : a customer is limited to its own company; asking for another company is refused
+// A customer token without a company can never be limited, so ENFORCE refuses it (fail closed).
+// ---------------------------------------------------------------------------------------------------------------------
+export type TenantModeValue = 'OFF' | 'SHADOW' | 'ENFORCE';
+export interface TenantDecision {
+  /** company the query must be limited to (undefined = no limit) */
+  companyId?: string;
+  action: 'NONE' | 'LOG' | 'DENY';
+  /** machine readable reason for LOG / DENY */
+  reason?: 'NO_COMPANY' | 'TENANT_MISMATCH' | 'UNSCOPED';
+}
+
+/** Which company a list / report / aggregate may cover, given the (optional) company the client asked for. */
+export function decideTenantScope(i: { platform: boolean; tenantMode: TenantModeValue; ownCompanyId?: string | null; requestedCompanyId?: string | null }): TenantDecision {
+  const requested = i.requestedCompanyId ? String(i.requestedCompanyId) : undefined;
+  if (i.platform || i.tenantMode === 'OFF') return { companyId: requested, action: 'NONE' };
+  const own = i.ownCompanyId ? String(i.ownCompanyId) : undefined;
+  if (!own) return { companyId: requested, action: i.tenantMode === 'ENFORCE' ? 'DENY' : 'LOG', reason: 'NO_COMPANY' };
+  if (i.tenantMode === 'SHADOW') {
+    if (!requested) return { companyId: requested, action: 'LOG', reason: 'UNSCOPED' };
+    return requested === own ? { companyId: requested, action: 'NONE' } : { companyId: requested, action: 'LOG', reason: 'TENANT_MISMATCH' };
+  }
+  // ENFORCE
+  if (requested && requested !== own) return { companyId: requested, action: 'DENY', reason: 'TENANT_MISMATCH' };
+  return { companyId: own, action: 'NONE' };
+}
+
+/** May the caller act on a record owned by `ownerCompanyId` (null / undefined = no known owner)? */
+export function decideOwnership(i: { platform: boolean; tenantMode: TenantModeValue; ownCompanyId?: string | null; ownerCompanyId?: string | null }): TenantDecision {
+  if (i.platform || i.tenantMode === 'OFF') return { action: 'NONE' };
+  const own = i.ownCompanyId ? String(i.ownCompanyId) : undefined;
+  if (!own) return { action: i.tenantMode === 'ENFORCE' ? 'DENY' : 'LOG', reason: 'NO_COMPANY' };
+  const owner = i.ownerCompanyId ? String(i.ownerCompanyId) : undefined;
+  if (owner === own) return { action: 'NONE' };
+  // a foreign record, or a record whose owner cannot be established, is not the customer's record
+  return { action: i.tenantMode === 'ENFORCE' ? 'DENY' : 'LOG', reason: 'TENANT_MISMATCH' };
+}
+
 export function normalizeRoute(path: string): string {
   return (path || '').replace(/^\/api\/v\d+/, '') || '/';
 }

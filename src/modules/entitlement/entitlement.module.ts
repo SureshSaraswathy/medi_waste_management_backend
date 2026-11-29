@@ -36,6 +36,6 @@ import { EntitlementMeController } from './presentation/entitlement-me.controlle
     EntitlementAdminGuard,
     { provide: APP_INTERCEPTOR, useClass: EntitlementInterceptor },
   ],
-  exports: [EntitlementService, CHANNEL_LOGIN_POLICY],
+  exports: [EntitlementService, TenantOwnershipService, CHANNEL_LOGIN_POLICY],
 })
 export class EntitlementModule {}
