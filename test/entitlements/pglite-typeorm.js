@@ -5,9 +5,14 @@
  * expose it with NODE_PATH. Used by test-sql-pglite.js. */
 const { PGlite } = require(process.env.PGLITE || '@electric-sql/pglite');
 
+// node-pg returns a PostgreSQL `date` (OID 1082) as a JavaScript Date at LOCAL midnight; PGlite's default is UTC midnight. TypeORM then
+// reads the local calendar components of that Date, so the shim must parse `date` exactly like node-pg or every zone west of UTC
+// would show the previous day (a test-stack artefact that production does not have).
+const parsePgDate = (s) => { const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(s); return m ? new Date(Number(m[1]), Number(m[2]) - 1, Number(m[3])) : s; };
+
 function shimFor(db) {
   const run = async (sql, params) => {
-    const res = await db.query(sql, params && params.length ? params : undefined);
+    const res = await db.query(sql, params && params.length ? params : undefined, { parsers: { 1082: parsePgDate } });
     const command = (/^\s*(\w+)/.exec(sql) || [])[1] ? /^\s*(\w+)/.exec(sql)[1].toUpperCase() : '';
     const rowCount = res.affectedRows != null && ['INSERT', 'UPDATE', 'DELETE'].includes(command) ? res.affectedRows : res.rows.length;
     return { rows: res.rows, rowCount, command, fields: res.fields || [] };

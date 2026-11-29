@@ -106,9 +106,8 @@ const refused = async (fn) => { try { await fn(); return false; } catch (e) { re
     const rev = async (c) => Number((await kpi.getTotalRevenue(c)).value); const revAll = await rev(), revA = await rev(A);
     ok(revA < revAll && revA > 0, `KPI total revenue is filtered (A=${revA}, all=${revAll})`);
     ok((await kpi.getPendingPayments(A)).value <= (await kpi.getPendingPayments()).value && (await kpi.getReceiptsToday(A)) !== undefined, 'KPI pending payments / receipts today execute with the company filter');
-    // The table / task services map the rows after the query. A PRE-EXISTING bug (see the report) makes the table mapping throw for
-    // `date` columns (TypeORM returns a string, the service calls .toISOString()) and the service then returns an empty table.
-    // So these checks look at what the REAL query returned: a spy on the repository records the rows each find() produced.
+    // The query is checked through a spy that records the rows each real find() produced (company filter + row counts), and the
+    // table output itself is checked below. (Dates: test-dashboard-table-dates.js covers the date formatting in depth.)
     const spy = (repo) => { const calls = []; return { calls, find: async (o) => { const r = await repo.find(o); calls.push({ where: o && o.where, n: r.length }); return r; }, count: (o) => repo.count(o), createQueryBuilder: (a) => repo.createQueryBuilder(a) }; };
     const sI = spy(ir), sP = spy(pr);
     const tbl = Object.create(TBL.prototype); tbl.invoiceRepository = sI; tbl.paymentRepository = sP;
@@ -116,6 +115,9 @@ const refused = async (fn) => { try { await fn(); return false; } catch (e) { re
     try { await tbl.getRecentInvoices(10, A); await tbl.getRecentInvoices(10); await tbl.getRecentPayments(10, B); await tbl.getPendingReceipts(10, A); } finally { console.error = quiet; }
     ok(sI.calls[0].n === 2 && sI.calls[1].n === 3 && sI.calls[0].where.companyId === A, 'recent invoices query: 2 rows for A, 3 unscoped (real SQL)');
     ok(sP.calls[0].n === 1 && sP.calls[0].where.companyId === B, 'recent payments query: 1 row for B (real SQL)');
+    const real = new TBL(ir, pr);
+    const rA = await real.getRecentInvoices(10, A), rP = await real.getRecentPayments(10, B), rR = await real.getPendingReceipts(10, A);
+    ok(rA.rows.length === 2 && rA.total === 2 && rA.rows.every((r) => /^\d{4}-\d{2}-\d{2}$/.test(r.Date)) && rP.rows.length === 1 && rR.rows.length === 1 && rR.rows[0].Company === A, 'the table output itself is filled from the real rows (invoices A=2, payments B=1, pending receipts A=1) with YYYY-MM-DD dates');
     const task = Object.create(TASK.prototype); const tI = spy(ir); task.invoiceRepository = tI; task.paymentRepository = pr;
     const quiet2 = console.error; console.error = () => {};
     try { await task.getPendingApprovals(A); await task.getPendingApprovals(B); await task.getPendingApprovals(); await task.getPaymentOverdueAlerts(A); } finally { console.error = quiet2; }
