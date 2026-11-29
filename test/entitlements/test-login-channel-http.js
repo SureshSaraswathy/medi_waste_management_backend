@@ -10,7 +10,8 @@ const { JwtService } = require('@nestjs/jwt');
 const { ValidationPipe } = require('@nestjs/common');
 const { ConfigService } = require('@nestjs/config');
 const { getDataSourceToken } = require('@nestjs/typeorm');
-const { loadReal, build } = require(process.env.PGT + '/replica');
+// synthetic fixture (fictional companies / roles / users, in-memory PGlite): no dev database is read
+const { loadReal, build } = require(process.env.BE + '/test/entitlements/synthetic-replica');
 const { runAll, FILES } = require(BE + '/scripts/entitlements/run-migrations.js');
 const REQ = (p) => require(DIST + p);
 const { EntitlementRepository } = REQ('/modules/entitlement/infrastructure/entitlement.repository');
@@ -95,7 +96,9 @@ const runner = (db) => ({ async query(s, p) { return (await db.query(s, p || [])
   r = await plain.post('/auth/login', DESKTOP); ok(r.status === 200, "the customer wildcard account still logs in on the desktop channel (RBAC unchanged)"); perms = ['USER_VIEW'];
   // The genuine Application Team SuperAdmin keeps the exemption on both authentication paths, and both tokens carry the system company + wildcard.
   const SYS_CO = '00000000-0000-0000-0000-000000000000';
+  perms = ['*']; // the real PermissionService returns the wildcard for the SuperAdmin identity on the system company (see test-superadmin-identity.js)
   r = await plain.post('/auth/login', { usernameOrEmail: 'superadmin', password: 'admin123', channel: 'mobile' }); { const c = jwt.verify(r.token, 'test-secret'); ok(r.status === 200 && c.companyId === SYS_CO && Array.isArray(c.permissions) && c.permissions.includes('*'), 'SuperAdmin password-login token: system company + wildcard, mobile channel not refused'); }
+  perms = ['USER_VIEW'];
   r = await withOtp.post('/auth/verify-otp', { usernameOrEmail: 'superadmin', otp: '123456', channel: 'mobile' }); { const c = r.token ? jwt.verify(r.token, 'test-secret') : {}; ok(r.status === 200 && c.companyId === SYS_CO && Array.isArray(c.permissions) && c.permissions.includes('*'), 'SuperAdmin OTP token: system company + wildcard (same claims as the password login), mobile channel not refused'); }
   owner = B.company_id; r = await plain.post('/auth/login', MOBILE); ok(r.status === 200, 'a user of ANOTHER customer (Mobile App enabled) is unaffected'); owner = A.company_id;
   await setFlag(A.company_id, 'MOBILE_APP', true);

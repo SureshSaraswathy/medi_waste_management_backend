@@ -25,7 +25,8 @@ const { PermissionsGuard } = REQ('/modules/auth/guards/permissions.guard');
 const { RequirePermissions } = REQ('/modules/auth/decorators/require-permissions.decorator');
 const { UserController } = REQ('/modules/user/presentation/user.controller');
 const { GetUserByUsernameUseCase } = REQ('/modules/user/application/use-cases/get-user-by-username.use-case');
-const { loadReal, build } = require(process.env.PGT + '/replica');
+// synthetic fixture (fictional companies / roles / users, in-memory PGlite): no dev database is read
+const { loadReal, build } = require(process.env.BE + '/test/entitlements/synthetic-replica');
 const { runAll, FILES } = require(process.env.BE + '/scripts/entitlements/run-migrations.js');
 const fs = require('fs');
 
@@ -462,7 +463,7 @@ const runner = (db: any): any => ({
   // username lookup (scoped inside the controller / use case)
   const seen: any[] = [];
   const uc = { execute: async (name: string, scope?: string) => { seen.push(scope); return { userName: name }; } };
-  const fakeCtl: any = { getUserByUsernameUseCase: uc };
+  const fakeCtl: any = { getUserByUsernameUseCase: uc, entitlements: service }; // the controller now uses the shared platform-admin rule
   const lookup = (user: any, q?: string) => (UserController.prototype as any).findByUsername.call(fakeCtl, 'alice', { user }, q);
   await lookup({ userId: 'x', companyId: A.company_id, permissions: ['USER_VIEW'] }); ok(seen.pop() === A.company_id, 'username lookup: a customer user is limited to its own company');
   await lookup({ userId: 'x', companyId: A.company_id, permissions: ['USER_VIEW'] }, B.company_id); ok(seen.pop() === A.company_id, 'username lookup: a customer user cannot ask for another company');
