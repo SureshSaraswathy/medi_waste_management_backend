@@ -13,6 +13,7 @@ import {
   Request,
   BadRequestException,
 } from '@nestjs/common';
+import { EntitlementService } from '../../entitlement/application/entitlement.service';
 import { BatchService } from '../application/services/batch.service';
 import { CreateBatchDto } from '../application/dto/create-batch.dto';
 import { BatchResponseDto, BatchPreviewResponseDto } from '../application/dto/batch-response.dto';
@@ -27,7 +28,10 @@ import { Invoice } from '../domain/entities/invoice.domain.entity';
 @UseGuards(JwtAuthGuard, PermissionsGuard)
 @UseInterceptors(AuditLogInterceptor)
 export class BatchController {
-  constructor(private readonly batchService: BatchService) {}
+  constructor(
+    private readonly batchService: BatchService,
+    private readonly entitlements: EntitlementService,
+  ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
@@ -116,6 +120,10 @@ export class BatchController {
         throw new BadRequestException('Invalid invoiceDate format');
       }
 
+      // every invoice named by the client must belong to the caller: one foreign invoice refuses the whole request, nothing is posted
+      for (const [invoiceId, owner] of await this.batchService.findInvoiceOwners(body.invoiceIds)) {
+        await this.entitlements.assertOwnsRecord(req.user, owner, 'POST /billing/batches/draft-invoices/post', `invoice ${invoiceId}`);
+      }
       const result = await this.batchService.postDraftInvoices(body.invoiceIds, invoiceDate, req.user?.userId);
       return {
         success: true,

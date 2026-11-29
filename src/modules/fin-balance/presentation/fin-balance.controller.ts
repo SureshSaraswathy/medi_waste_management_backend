@@ -28,6 +28,7 @@ import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { AuditLogInterceptor } from '../../user/presentation/interceptors/audit-log.interceptor';
 import { IFinBalanceRepository, FIN_BALANCE_REPOSITORY_TOKEN } from '../domain/interfaces/fin-balance.repository.interface';
 import { Inject } from '@nestjs/common';
+import { EntitlementService } from '../../entitlement/application/entitlement.service';
 import { ICompanyRepository, COMPANY_REPOSITORY_TOKEN } from '../../company/domain/interfaces/company.repository.interface';
 import { IHcfRepository, HCF_REPOSITORY_TOKEN } from '../../hcf/domain/interfaces/hcf.repository.interface';
 
@@ -46,6 +47,7 @@ export class FinBalanceController {
     private readonly updateFinBalanceUseCase: UpdateFinBalanceUseCase,
     private readonly bulkUploadFinBalanceUseCase: BulkUploadFinBalanceUseCase,
     private readonly excelParserService: ExcelParserService,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   @Post()
@@ -136,8 +138,14 @@ export class FinBalanceController {
     const rows = this.excelParserService.parseFinBalanceExcel(file.buffer);
 
     // Get company and HCF code mappings
-    const companies = await this.companyRepository.findAll();
-    const hcfs = await this.hcfRepository.findAll();
+    // a customer can only upload for its own company: in ENFORCE other companies / HCFs are simply unknown codes (validation errors).
+    // The HCF map is keyed by code, so it must not span companies either.
+    const ownCompanyId = await this.entitlements.resolveTenant(req.user, undefined, 'POST /fin-balance/bulk-upload/preview');
+    const allCompanies = await this.companyRepository.findAll();
+    const allHcfs = await this.hcfRepository.findAll();
+    const enforceScope = ownCompanyId && !this.entitlements.isPlatformAdmin(req.user) ? ownCompanyId : undefined;
+    const companies = enforceScope ? allCompanies.filter((c) => c.companyId === enforceScope) : allCompanies;
+    const hcfs = enforceScope ? allHcfs.filter((h) => h.companyId === enforceScope) : allHcfs;
 
     const companyCodeMap = new Map<string, string>();
     companies.forEach(c => {
@@ -155,6 +163,11 @@ export class FinBalanceController {
       companyCodeMap,
       hcfCodeMap,
     );
+
+    // SHADOW / OFF: record (SHADOW) uploads that reach other companies; ENFORCE cannot get here with a foreign company
+    for (const companyId of new Set(valid.map((r: any) => r.companyId))) {
+      await this.entitlements.assertOwnsRecord(req.user, companyId as string, 'POST /fin-balance/bulk-upload/preview', 'company');
+    }
 
     // Preview (identify inserts vs updates)
     const preview = await this.bulkUploadFinBalanceUseCase.preview(valid);
@@ -178,6 +191,26 @@ export class FinBalanceController {
     @Body() body: { preview: any },
     @Request() req: any,
   ) {
+    // The preview comes back from the client, so nothing in it is trusted: every company, HCF and existing balance it names
+    // must belong to the caller. A refusal happens before anything is written (no partial changes).
+    const route = 'POST /fin-balance/bulk-upload/execute';
+    const hcfOwner = new Map<string, string | null>();
+    const checkCompanyAndHcf = async (companyId: string, hcfId: string) => {
+      await this.entitlements.assertOwnsRecord(req.user, companyId, route, 'company');
+      if (!hcfOwner.has(hcfId)) {
+        const hcf = await this.hcfRepository.findById(hcfId);
+        hcfOwner.set(hcfId, hcf ? hcf.companyId : null);
+      }
+      // the HCF must be one of that company's HCFs (own company + foreign HCF is also a foreign record)
+      await this.entitlements.assertOwnsRecord(req.user, hcfOwner.get(hcfId) === companyId ? companyId : null, route, 'hcf');
+    };
+    for (const record of body?.preview?.inserts || []) await checkCompanyAndHcf(record.companyId, record.hcfId);
+    for (const update of body?.preview?.updates || []) {
+      const existing = await this.finBalanceRepository.findById(update.finBalanceId);
+      if (existing) await this.entitlements.assertOwnsRecord(req.user, existing.companyId, route, 'balance');
+      if (update.data) await checkCompanyAndHcf(update.data.companyId, update.data.hcfId);
+    }
+
     const result = await this.bulkUploadFinBalanceUseCase.execute(
       body.preview,
       req.user?.userId,

@@ -66,6 +66,7 @@ export class PermissionsController {
       roleId,
       user.email,
       user.userName,
+      user.companyId,
     );
 
     return { success: true, data: permissions, message: 'Permissions retrieved successfully' };

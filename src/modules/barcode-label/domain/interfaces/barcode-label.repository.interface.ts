@@ -25,6 +25,7 @@ export interface IBarcodeLabelRepository {
     startDate?: Date;
     endDate?: Date;
     includeDeleted?: boolean;
+    companyId?: string;
   }): Promise<{ data: BarcodeLabel[]; total: number; page: number; limit: number }>;
-  getTotalCounts(): Promise<{ total: number; barcodes: number; qrCodes: number; collected: number; deactivated: number }>;
+  getTotalCounts(companyId?: string): Promise<{ total: number; barcodes: number; qrCodes: number; collected: number; deactivated: number }>;
 }

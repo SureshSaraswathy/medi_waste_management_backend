@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable } from '@nestjs/common';
+import { BadRequestException, ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { InvoiceEntity } from '../../../invoice/infrastructure/transaction/invoice.entity';
@@ -26,6 +26,7 @@ export class HcfLedgerStatementQueryService {
 
   async getReport(
     filters: HcfLedgerStatementRequestDto,
+    companyId?: string,
   ): Promise<HcfLedgerStatementResponseDto> {
     const fromDate = (filters.fromDate || '').trim();
     const toDate = (filters.toDate || '').trim();
@@ -38,7 +39,11 @@ export class HcfLedgerStatementQueryService {
       throw new BadRequestException('From date cannot be later than To date');
     }
 
-    const hcfOptions = await this.getHcfOptions();
+    const hcfOptions = await this.getHcfOptions(companyId);
+    if (companyId && hcfId && !hcfOptions.some((o) => o.hcfId === hcfId)) {
+      // the statement of an HCF of another customer (every figure below is read by hcfId)
+      throw new ForbiddenException({ success: false, code: 'TENANT_MISMATCH', message: 'This record belongs to a different customer.' });
+    }
     if (!hcfId) {
       return {
         header: {
@@ -132,9 +137,9 @@ export class HcfLedgerStatementQueryService {
     };
   }
 
-  private async getHcfOptions(): Promise<Array<{ hcfId: string; hcfName: string }>> {
+  private async getHcfOptions(companyId?: string): Promise<Array<{ hcfId: string; hcfName: string }>> {
     const hcfs = await this.hcfRepository.find({
-      where: { isDeleted: false },
+      where: { isDeleted: false, ...(companyId ? { companyId } : {}) },
       order: { hcfName: 'ASC' },
     });
     return hcfs.map((h) => ({ hcfId: h.hcfId, hcfName: h.hcfShortName || h.hcfName }));

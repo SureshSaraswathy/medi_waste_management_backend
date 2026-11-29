@@ -14,7 +14,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { Response } from 'express';
-import { UseGuards, UseInterceptors } from '@nestjs/common';
+import { Inject, UseGuards, UseInterceptors } from '@nestjs/common';
 import { PermissionsGuard } from '../../auth/guards/permissions.guard';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { RequirePermissions } from '../../auth/decorators/require-permissions.decorator';
@@ -27,6 +27,8 @@ import { DeleteAgreementUseCase } from '../application/use-cases/delete-agreemen
 import { CreateAgreementDto } from '../application/dto/create-agreement.dto';
 import { UpdateAgreementDto } from '../application/dto/update-agreement.dto';
 import { AgreementResponseDto } from '../application/dto/agreement-response.dto';
+import { EntitlementService } from '../../entitlement/application/entitlement.service';
+import { AGREEMENT_REPOSITORY_TOKEN, IAgreementRepository } from '../domain/interfaces/agreement.repository.interface';
 
 @Controller('agreements')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -38,12 +40,17 @@ export class AgreementController {
     private readonly getAllUseCase: GetAllAgreementsUseCase,
     private readonly updateUseCase: UpdateAgreementUseCase,
     private readonly deleteUseCase: DeleteAgreementUseCase,
+    private readonly entitlements: EntitlementService,
+    @Inject(AGREEMENT_REPOSITORY_TOKEN)
+    private readonly agreementRepository: IAgreementRepository,
   ) {}
 
   @Post()
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions('AGREEMENT_CREATE')
   async create(@Body() createDto: CreateAgreementDto, @Request() req: any) {
+    // the contract named by the client must belong to the caller's company
+    await this.entitlements.assertOwnsRecord(req.user, await this.agreementRepository.getContractCompanyId(createDto.contractId), 'POST /agreements', 'contract');
     const agreement = await this.createUseCase.execute(createDto, req.user?.userId);
     return {
       success: true,
@@ -54,9 +61,10 @@ export class AgreementController {
 
   @Get()
   @RequirePermissions('AGREEMENT_VIEW')
-  async findAll(@Query('contractId') contractId?: string, @Query('status') status?: string) {
+  async findAll(@Query('contractId') contractId?: string, @Query('status') status?: string, @Request() req?: any) {
     try {
-      const agreements = await this.getAllUseCase.execute(contractId, status);
+      const companyId = await this.entitlements.resolveTenant(req?.user, undefined, 'GET /agreements');
+      const agreements = await this.getAllUseCase.execute(contractId, status, companyId);
       return {
         success: true,
         data: agreements.map(a => this.toResponseDto(a)),
@@ -70,7 +78,8 @@ export class AgreementController {
 
   @Get(':id/download')
   @RequirePermissions('AGREEMENT_VIEW')
-  async downloadPDF(@Param('id') id: string, @Res() res: Response) {
+  async downloadPDF(@Param('id') id: string, @Res() res: Response, @Request() req?: any) {
+    await this.entitlements.assertOwnsRecord(req?.user, await this.agreementRepository.getAgreementCompanyId(id), 'GET /agreements/:id/download', 'agreement');
     try {
       const agreement = await this.getUseCase.execute(id);
       if (!agreement) {
@@ -93,7 +102,8 @@ export class AgreementController {
 
   @Get(':id')
   @RequirePermissions('AGREEMENT_VIEW')
-  async findOne(@Param('id') id: string) {
+  async findOne(@Param('id') id: string, @Request() req?: any) {
+    await this.entitlements.assertOwnsRecord(req?.user, await this.agreementRepository.getAgreementCompanyId(id), 'GET /agreements/:id', 'agreement');
     const agreement = await this.getUseCase.execute(id);
     return {
       success: true,
@@ -109,6 +119,7 @@ export class AgreementController {
     @Body() updateDto: UpdateAgreementDto,
     @Request() req: any,
   ) {
+    await this.entitlements.assertOwnsRecord(req.user, await this.agreementRepository.getAgreementCompanyId(id), 'PUT /agreements/:id', 'agreement');
     const agreement = await this.updateUseCase.execute(id, updateDto, req.user?.userId);
     return {
       success: true,
@@ -121,6 +132,7 @@ export class AgreementController {
   @HttpCode(HttpStatus.NO_CONTENT)
   @RequirePermissions('AGREEMENT_DELETE')
   async remove(@Param('id') id: string, @Request() req: any) {
+    await this.entitlements.assertOwnsRecord(req.user, await this.agreementRepository.getAgreementCompanyId(id), 'DELETE /agreements/:id', 'agreement');
     await this.deleteUseCase.execute(id, req.user?.userId);
   }
 

@@ -49,6 +49,7 @@ export class WasteCollectionSummaryReportQueryService {
 
   async getReport(
     filters: WasteCollectionSummaryReportRequestDto,
+    companyId?: string,
   ): Promise<WasteCollectionSummaryReportResponseDto> {
     const option = filters.option;
     const fromDate = (filters.fromDate || '').trim();
@@ -68,8 +69,8 @@ export class WasteCollectionSummaryReportQueryService {
     if (option === 'PCB Zone' && !pcbZoneId) throw new BadRequestException('PCB Zone is required');
 
     const [allRoutes, allHcfs, allPcbZones] = await Promise.all([
-      this.routeRepository.find({ where: { isDeleted: false }, order: { routeName: 'ASC' } }),
-      this.hcfRepository.find({ where: { isDeleted: false }, order: { hcfName: 'ASC' } }),
+      this.routeRepository.find({ where: { isDeleted: false, ...(companyId ? { companyId } : {}) }, order: { routeName: 'ASC' } }),
+      this.hcfRepository.find({ where: { isDeleted: false, ...(companyId ? { companyId } : {}) }, order: { hcfName: 'ASC' } }),
       this.pcbZoneRepository.find({ where: { isDeleted: false }, order: { pcbZoneName: 'ASC' } }),
     ]);
 
@@ -85,6 +86,7 @@ export class WasteCollectionSummaryReportQueryService {
     const areaById = new Map(areas.map((a) => [a.areaId, a]));
 
     const routeMappingsQb = this.routeHcfRepository.createQueryBuilder('rh').where('rh.is_deleted = false');
+    if (companyId) routeMappingsQb.andWhere('rh.company_id = :companyId', { companyId });
     if (option === 'Route') routeMappingsQb.andWhere('rh.route_id = :routeId', { routeId });
     if (option === 'HCF') routeMappingsQb.andWhere('rh.hcf_id = :hcfId', { hcfId });
     const mappings = await routeMappingsQb.getMany();
@@ -101,7 +103,8 @@ export class WasteCollectionSummaryReportQueryService {
     const txQb = this.wasteTransactionRepository
       .createQueryBuilder('wt')
       .where('wt.is_deleted = false')
-      .andWhere('wt.pickup_date BETWEEN :fromDate AND :toDate', { fromDate, toDate });
+      .andWhere('wt.pickup_date BETWEEN :fromDate AND :toDate', { fromDate, toDate })
+      .andWhere(companyId ? 'wt.company_id = :companyId' : '1=1', companyId ? { companyId } : {});
     if (filteredMappedHcfIds.length) {
       txQb.andWhere('wt.hcf_id IN (:...hcfIds)', { hcfIds: filteredMappedHcfIds });
     } else if (option === 'HCF' && hcfId) {
@@ -129,7 +132,8 @@ export class WasteCollectionSummaryReportQueryService {
       const wcQb = this.wasteCollectionRepository
         .createQueryBuilder('wc')
         .where('wc.is_deleted = false')
-        .andWhere('wc.collection_date BETWEEN :fromDate AND :toDate', { fromDate, toDate });
+        .andWhere('wc.collection_date BETWEEN :fromDate AND :toDate', { fromDate, toDate })
+        .andWhere(companyId ? 'wc.company_id = :companyId' : '1=1', companyId ? { companyId } : {});
 
       if (filteredMappedHcfIds.length) {
         wcQb.andWhere('wc.hcf_id IN (:...hcfIds)', { hcfIds: filteredMappedHcfIds });

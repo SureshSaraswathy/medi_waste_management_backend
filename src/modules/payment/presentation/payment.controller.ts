@@ -11,6 +11,7 @@ import {
   UseInterceptors,
   Request,
 } from '@nestjs/common';
+import { EntitlementService } from '../../entitlement/application/entitlement.service';
 import { ProcessPaymentUseCase } from '../application/use-cases/process-payment.use-case';
 import { RecordPaymentUseCase } from '../application/use-cases/record-payment.use-case';
 import { CreateManualReceiptUseCase } from '../application/use-cases/create-manual-receipt.use-case';
@@ -50,6 +51,7 @@ export class PaymentController {
     private readonly receiptInvoiceMappingRepository: IReceiptInvoiceMappingRepository,
     @Inject(INVOICE_REPOSITORY_TOKEN)
     private readonly invoiceRepository: IInvoiceRepository,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   /**
@@ -61,6 +63,9 @@ export class PaymentController {
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions('INVOICE_CREATE')
   async recordPayment(@Body() recordPaymentDto: RecordPaymentDto, @Request() req: any) {
+    // the invoice named by the client must belong to the caller's company (checked before anything is written)
+    const targetInvoice = await this.invoiceRepository.findById(recordPaymentDto.invoiceId);
+    if (targetInvoice) await this.entitlements.assertOwnsRecord(req.user, targetInvoice.companyId, 'POST /payments/record', 'invoice');
     const result = await this.recordPaymentUseCase.execute(
       recordPaymentDto,
       req.user?.userId,
@@ -101,6 +106,11 @@ export class PaymentController {
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions('INVOICE_CREATE') // Use INVOICE_CREATE permission (payment is part of invoice management)
   async processPayment(@Body() createPaymentDto: CreatePaymentDto, @Request() req: any) {
+    await this.entitlements.assertOwnsRecord(req.user, createPaymentDto.companyId, 'POST /payments', 'company');
+    for (const allocation of createPaymentDto.invoiceAllocations || []) {
+      const allocated = await this.invoiceRepository.findById(allocation.invoiceId);
+      if (allocated) await this.entitlements.assertOwnsRecord(req.user, allocated.companyId, 'POST /payments', 'invoice');
+    }
     const result = await this.processPaymentUseCase.execute(
       createPaymentDto,
       req.user?.userId,
@@ -277,6 +287,8 @@ export class PaymentController {
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions('INVOICE_CREATE') // Use INVOICE_CREATE permission
   async createManualReceipt(@Body() createManualReceiptDto: CreateManualReceiptDto, @Request() req: any) {
+    const targetPayment = await this.paymentRepository.findById(createManualReceiptDto.paymentId);
+    if (targetPayment) await this.entitlements.assertOwnsRecord(req.user, targetPayment.companyId, 'POST /payments/receipts/manual', 'payment');
     const result = await this.createManualReceiptUseCase.execute(
       createManualReceiptDto,
       req.user?.userId,

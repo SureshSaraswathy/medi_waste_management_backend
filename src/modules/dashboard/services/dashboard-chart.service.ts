@@ -27,7 +27,7 @@ export class DashboardChartService {
    * Get monthly revenue chart data
    * READ-ONLY query - does not modify business logic
    */
-  async getMonthlyRevenue(): Promise<DashboardChartResponseDto> {
+  async getMonthlyRevenue(companyId?: string): Promise<DashboardChartResponseDto> {
     const currentYear = new Date().getFullYear();
     const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
     
@@ -36,6 +36,7 @@ export class DashboardChartService {
       .select('EXTRACT(MONTH FROM invoice.invoiceDate)', 'month')
       .addSelect('COALESCE(SUM(invoice.invoiceValue), 0)', 'total')
       .where('invoice.isDeleted = :isDeleted', { isDeleted: false })
+      .andWhere(companyId ? 'invoice.companyId = :companyId' : '1=1', companyId ? { companyId } : {})
       .andWhere('EXTRACT(YEAR FROM invoice.invoiceDate) = :year', { year: currentYear })
       .groupBy('EXTRACT(MONTH FROM invoice.invoiceDate)')
       .orderBy('month', 'ASC')
@@ -65,12 +66,13 @@ export class DashboardChartService {
    * Get payment status distribution
    * READ-ONLY query - does not modify business logic
    */
-  async getPaymentStatus(): Promise<DashboardChartResponseDto> {
+  async getPaymentStatus(companyId?: string): Promise<DashboardChartResponseDto> {
     const results = await this.paymentRepository
       .createQueryBuilder('payment')
       .select('payment.status', 'status')
       .addSelect('COUNT(*)', 'count')
       .where('payment.isDeleted = :isDeleted', { isDeleted: false })
+      .andWhere(companyId ? 'payment.companyId = :companyId' : '1=1', companyId ? { companyId } : {})
       .groupBy('payment.status')
       .getRawMany();
 
@@ -90,7 +92,7 @@ export class DashboardChartService {
    * Get invoice aging chart data
    * READ-ONLY query - does not modify business logic
    */
-  async getInvoiceAging(): Promise<DashboardChartResponseDto> {
+  async getInvoiceAging(companyId?: string): Promise<DashboardChartResponseDto> {
     const today = new Date();
     today.setHours(0, 0, 0, 0);
 
@@ -116,6 +118,7 @@ export class DashboardChartService {
       let query = this.invoiceRepository
         .createQueryBuilder('invoice')
         .where('invoice.isDeleted = :isDeleted', { isDeleted: false })
+      .andWhere(companyId ? 'invoice.companyId = :companyId' : '1=1', companyId ? { companyId } : {})
         .andWhere('invoice.status != :status', { status: 'Paid' })
         .andWhere('invoice.dueDate < :today', { today });
 

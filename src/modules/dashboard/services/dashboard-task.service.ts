@@ -12,6 +12,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { InvoiceEntity, InvoiceStatus } from '../../invoice/infrastructure/transaction/invoice.entity';
 import { PaymentEntity, PaymentStatus } from '../../payment/infrastructure/transaction/payment.entity';
+import { calendarDateToUtcDate, calendarDaysBetween, localCalendarDate, toCalendarDate } from '../utils/calendar-date.util';
 
 export interface DashboardTaskDto {
   id: string;
@@ -45,11 +46,11 @@ export class DashboardTaskService {
    * Get pending approvals
    * READ-ONLY query - does not modify business logic
    */
-  async getPendingApprovals(): Promise<DashboardTaskDto[]> {
+  async getPendingApprovals(companyId?: string): Promise<DashboardTaskDto[]> {
     // Query invoices that need approval (status = Generated)
     const invoices = await this.invoiceRepository.find({
       where: {
-        isDeleted: false,
+        isDeleted: false, ...(companyId ? { companyId } : {}),
         status: InvoiceStatus.DUE,
       },
       order: { createdOn: 'DESC' },
@@ -82,13 +83,14 @@ export class DashboardTaskService {
    * Get payment overdue alerts
    * READ-ONLY query - does not modify business logic
    */
-  async getPaymentOverdueAlerts(): Promise<DashboardAlertDto[]> {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
+  async getPaymentOverdueAlerts(companyId?: string): Promise<DashboardAlertDto[]> {
+    // due_date is a PostgreSQL `date`: TypeORM returns a YYYY-MM-DD string. It is compared as a CALENDAR date with today's local
+    // calendar date (no time-zone conversion), instead of `string < Date` (always false, so no alert was ever produced).
+    const today = localCalendarDate();
 
     const overdueInvoices = await this.invoiceRepository.find({
       where: {
-        isDeleted: false,
+        isDeleted: false, ...(companyId ? { companyId } : {}),
         status: InvoiceStatus.DUE,
       },
     });
@@ -96,17 +98,17 @@ export class DashboardTaskService {
     const alerts: DashboardAlertDto[] = [];
 
     for (const invoice of overdueInvoices) {
-      if (invoice.dueDate < today) {
-        const daysOverdue = Math.floor(
-          (today.getTime() - invoice.dueDate.getTime()) / (1000 * 60 * 60 * 24),
-        );
+      const due = toCalendarDate(invoice.dueDate);
+      if (!due) continue; // no / invalid due date: cannot be overdue
+      const daysOverdue = calendarDaysBetween(due, today);
+      if (daysOverdue > 0) {
 
         alerts.push({
           id: `overdue-${invoice.invoiceId}`,
           type: daysOverdue > 30 ? 'error' : 'warning',
           title: `Overdue Invoice: ${invoice.invoiceNumber}`,
           message: `Invoice is ${daysOverdue} days overdue. Amount: ${invoice.balanceAmount} INR`,
-          timestamp: invoice.dueDate,
+          timestamp: calendarDateToUtcDate(due),
           actionUrl: `/finance/invoice-management?invoiceId=${invoice.invoiceId}`,
         });
       }

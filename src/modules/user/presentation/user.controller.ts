@@ -42,6 +42,7 @@ import { RequirePermissions } from '../../auth/decorators/require-permissions.de
 import { PermissionsGuard } from '../../auth/guards/permissions.guard';
 import { JwtAuthGuard } from '../../auth/guards/jwt-auth.guard';
 import { AuditLogInterceptor } from './interceptors/audit-log.interceptor';
+import { EntitlementService } from '../../entitlement/application/entitlement.service';
 
 /**
  * User Controller - Presentation Layer
@@ -67,12 +68,14 @@ export class UserController {
     private readonly adminResetPasswordUseCase: AdminResetPasswordUseCase,
     @InjectDataSource('master')
     private readonly dataSource: DataSource,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   @Post('complete')
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions('USER_CREATE')
   async createComplete(@Body() createCompleteUserDto: CreateCompleteUserDto, @Request() req: any) {
+    this.entitlements.assertIdentityNotReserved({ userName: createCompleteUserDto.userName, email: createCompleteUserDto.emailAddress });
     try {
       console.log('[UserController] createComplete called');
       console.log('[UserController] DTO received:', JSON.stringify(createCompleteUserDto, null, 2));
@@ -117,6 +120,7 @@ export class UserController {
   @HttpCode(HttpStatus.CREATED)
   @RequirePermissions('USER_CREATE')
   async create(@Body() createUserDto: CreateUserDto, @Request() req: any) {
+    this.entitlements.assertIdentityNotReserved({ userName: createUserDto.userName });
     try {
       const user = await this.createUserUseCase.execute(createUserDto);
       return {
@@ -194,8 +198,14 @@ export class UserController {
 
   @Get('username/:userName')
   @RequirePermissions('USER_VIEW')
-  async findByUsername(@Param('userName') userName: string) {
-    const userData = await this.getUserByUsernameUseCase.execute(userName);
+  async findByUsername(@Param('userName') userName: string, @Request() req: any, @Query('companyId') companyId?: string) {
+    // userName is unique only within a company: customer users are always limited to their own company (from the
+    // verified JWT). Only platform administrators may search another company (?companyId=) or all companies.
+    const user = req.user || {};
+    // Same definition as the entitlement interceptor: the designated SuperAdmin only (not a wildcard / role-name holder).
+    const isPlatformAdmin = this.entitlements.isPlatformAdmin(user);
+    const scope = isPlatformAdmin ? companyId || undefined : user.companyId;
+    const userData = await this.getUserByUsernameUseCase.execute(userName, scope);
     return {
       success: true,
       data: userData,
@@ -276,6 +286,7 @@ export class UserController {
     @Body() updateCompleteUserDto: UpdateCompleteUserDto,
     @Request() req: any,
   ) {
+    this.entitlements.assertIdentityNotReserved({ userName: updateCompleteUserDto.userName, email: updateCompleteUserDto.emailAddress });
     console.log('[UserController] updateComplete called');
     console.log('[UserController] User ID:', id);
     console.log('[UserController] DTO received:', JSON.stringify(updateCompleteUserDto, null, 2));
@@ -319,6 +330,7 @@ export class UserController {
     @Body() updateUserDto: UpdateUserDto,
     @Request() req: any,
   ) {
+    this.entitlements.assertIdentityNotReserved({ userName: updateUserDto.userName });
     const user = await this.updateUserUseCase.execute(id, updateUserDto);
     return {
       success: true,

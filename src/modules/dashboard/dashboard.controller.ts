@@ -19,6 +19,8 @@ import {
   Body,
   Param,
   Query,
+  Request,
+  ForbiddenException,
   UseGuards,
   HttpCode,
   HttpStatus,
@@ -33,6 +35,8 @@ import { DashboardChartService } from './services/dashboard-chart.service';
 import { DashboardTableService } from './services/dashboard-table.service';
 import { DashboardTaskService } from './services/dashboard-task.service';
 import { DashboardCatalogService } from './services/dashboard-catalog.service';
+import { EntitlementService } from '../entitlement/application/entitlement.service';
+import { TenantOwnershipService } from '../entitlement/application/tenant-ownership.service';
 import { DashboardKpiResponseDto } from './dto/dashboard-kpi.dto';
 import { DashboardChartResponseDto } from './dto/dashboard-chart.dto';
 import { DashboardTableResponseDto } from './dto/dashboard-table.dto';
@@ -57,7 +61,21 @@ export class DashboardController {
     private readonly tableService: DashboardTableService,
     private readonly taskService: DashboardTaskService,
     private readonly catalogService: DashboardCatalogService,
+    private readonly entitlements: EntitlementService,
+    private readonly ownership: TenantOwnershipService,
   ) {}
+
+  /**
+   * Dashboard configurations are GLOBAL (one row per role name, shared by every customer: dashboard_configs has no company).
+   * Writing one is therefore a platform operation: only the Application Team SuperAdmin (designated identity on a system-company
+   * token) may do it. A customer administrator, a '*' holder, a role named superadmin or a customer user called "superadmin"
+   * may not, whatever the rollout mode. Reading stays available to every user with DASHBOARD_VIEW.
+   */
+  private assertPlatformAdmin(req: any): void {
+    if (!this.entitlements.isPlatformAdmin(req?.user)) {
+      throw new ForbiddenException('Only the Application Team SuperAdmin can change dashboard configurations');
+    }
+  }
 
   /**
    * GET /dashboard/config/:role
@@ -93,7 +111,9 @@ export class DashboardController {
   async updateDashboardConfig(
     @Param('role') role: string,
     @Body() updateDto: UpdateDashboardConfigDto,
+    @Request() req?: any,
   ): Promise<DashboardConfigResponseDto> {
+    this.assertPlatformAdmin(req);
     const config = await this.dashboardService.updateDashboardConfig(role, updateDto);
     return {
       success: true,
@@ -130,7 +150,12 @@ export class DashboardController {
   @RequirePermissions('DASHBOARD_VIEW')
   async getUserOverrides(
     @Param('userId') userId: string,
+    @Request() req?: any,
   ): Promise<{ success: boolean; data: any }> {
+    // a customer may only read overrides of a user of its own company (the platform SuperAdmin may read any). A user that does
+    // not exist in the master users table (e.g. the SuperAdmin identity itself) has nothing to protect and is answered as before.
+    const owners = await this.ownership.ownersOfRefs('user', [userId]);
+    if (owners.has(userId)) await this.entitlements.assertOwnsRecord(req?.user, owners.get(userId), 'GET /dashboard/user-overrides/:userId', 'user');
     // Placeholder: Return empty overrides
     // In production, fetch from database
     return {
@@ -156,8 +181,8 @@ export class DashboardController {
    */
   @Get('kpi/total-invoices')
   @RequirePermissions('DASHBOARD_VIEW')
-  async getTotalInvoices(): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
-    const data = await this.kpiService.getTotalInvoices();
+  async getTotalInvoices(@Request() req: any): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
+    const data = await this.kpiService.getTotalInvoices(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/kpi/total-invoices'));
     return { success: true, data };
   }
 
@@ -168,8 +193,8 @@ export class DashboardController {
    */
   @Get('kpi/pending-invoices')
   @RequirePermissions('DASHBOARD_VIEW')
-  async getPendingInvoices(): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
-    const data = await this.kpiService.getPendingInvoices();
+  async getPendingInvoices(@Request() req: any): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
+    const data = await this.kpiService.getPendingInvoices(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/kpi/pending-invoices'));
     return { success: true, data };
   }
 
@@ -180,8 +205,8 @@ export class DashboardController {
    */
   @Get('kpi/total-revenue')
   @RequirePermissions('DASHBOARD_VIEW')
-  async getTotalRevenue(): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
-    const data = await this.kpiService.getTotalRevenue();
+  async getTotalRevenue(@Request() req: any): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
+    const data = await this.kpiService.getTotalRevenue(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/kpi/total-revenue'));
     return { success: true, data };
   }
 
@@ -192,8 +217,8 @@ export class DashboardController {
    */
   @Get('kpi/pending-payments')
   @RequirePermissions('DASHBOARD_VIEW')
-  async getPendingPayments(): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
-    const data = await this.kpiService.getPendingPayments();
+  async getPendingPayments(@Request() req: any): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
+    const data = await this.kpiService.getPendingPayments(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/kpi/pending-payments'));
     return { success: true, data };
   }
 
@@ -204,8 +229,8 @@ export class DashboardController {
    */
   @Get('kpi/receipts-today')
   @RequirePermissions('DASHBOARD_VIEW')
-  async getReceiptsToday(): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
-    const data = await this.kpiService.getReceiptsToday();
+  async getReceiptsToday(@Request() req: any): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
+    const data = await this.kpiService.getReceiptsToday(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/kpi/receipts-today'));
     return { success: true, data };
   }
 
@@ -245,8 +270,8 @@ export class DashboardController {
    */
   @Get('chart/monthly-revenue')
   @RequirePermissions('DASHBOARD_VIEW')
-  async getMonthlyRevenue(): Promise<{ success: boolean; data: DashboardChartResponseDto }> {
-    const data = await this.chartService.getMonthlyRevenue();
+  async getMonthlyRevenue(@Request() req: any): Promise<{ success: boolean; data: DashboardChartResponseDto }> {
+    const data = await this.chartService.getMonthlyRevenue(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/chart/monthly-revenue'));
     return { success: true, data };
   }
 
@@ -257,8 +282,8 @@ export class DashboardController {
    */
   @Get('chart/payment-status')
   @RequirePermissions('DASHBOARD_VIEW')
-  async getPaymentStatus(): Promise<{ success: boolean; data: DashboardChartResponseDto }> {
-    const data = await this.chartService.getPaymentStatus();
+  async getPaymentStatus(@Request() req: any): Promise<{ success: boolean; data: DashboardChartResponseDto }> {
+    const data = await this.chartService.getPaymentStatus(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/chart/payment-status'));
     return { success: true, data };
   }
 
@@ -269,8 +294,8 @@ export class DashboardController {
    */
   @Get('chart/invoice-aging')
   @RequirePermissions('DASHBOARD_VIEW')
-  async getInvoiceAging(): Promise<{ success: boolean; data: DashboardChartResponseDto }> {
-    const data = await this.chartService.getInvoiceAging();
+  async getInvoiceAging(@Request() req: any): Promise<{ success: boolean; data: DashboardChartResponseDto }> {
+    const data = await this.chartService.getInvoiceAging(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/chart/invoice-aging'));
     return { success: true, data };
   }
 
@@ -324,8 +349,9 @@ export class DashboardController {
   @RequirePermissions('DASHBOARD_VIEW')
   async getRecentInvoices(
     @Query('limit') limit?: string,
+    @Request() req?: any,
   ): Promise<{ success: boolean; data: DashboardTableResponseDto }> {
-    const data = await this.tableService.getRecentInvoices(limit ? parseInt(limit, 10) : 10);
+    const data = await this.tableService.getRecentInvoices(limit ? parseInt(limit, 10) : 10, await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/table/recent-invoices'));
     return { success: true, data };
   }
 
@@ -338,8 +364,9 @@ export class DashboardController {
   @RequirePermissions('DASHBOARD_VIEW')
   async getRecentPayments(
     @Query('limit') limit?: string,
+    @Request() req?: any,
   ): Promise<{ success: boolean; data: DashboardTableResponseDto }> {
-    const data = await this.tableService.getRecentPayments(limit ? parseInt(limit, 10) : 10);
+    const data = await this.tableService.getRecentPayments(limit ? parseInt(limit, 10) : 10, await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/table/recent-payments'));
     return { success: true, data };
   }
 
@@ -352,8 +379,9 @@ export class DashboardController {
   @RequirePermissions('DASHBOARD_VIEW')
   async getPendingReceipts(
     @Query('limit') limit?: string,
+    @Request() req?: any,
   ): Promise<{ success: boolean; data: DashboardTableResponseDto }> {
-    const data = await this.tableService.getPendingReceipts(limit ? parseInt(limit, 10) : 10);
+    const data = await this.tableService.getPendingReceipts(limit ? parseInt(limit, 10) : 10, await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/table/pending-receipts'));
     return { success: true, data };
   }
 
@@ -397,8 +425,8 @@ export class DashboardController {
    */
   @Get('tasks/pending-approvals')
   @RequirePermissions('DASHBOARD_VIEW')
-  async getPendingApprovals(): Promise<{ success: boolean; data: any[] }> {
-    const data = await this.taskService.getPendingApprovals();
+  async getPendingApprovals(@Request() req: any): Promise<{ success: boolean; data: any[] }> {
+    const data = await this.taskService.getPendingApprovals(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/tasks/pending-approvals'));
     return { success: true, data };
   }
 
@@ -421,8 +449,8 @@ export class DashboardController {
    */
   @Get('alerts/payment-overdue')
   @RequirePermissions('DASHBOARD_VIEW')
-  async getPaymentOverdueAlerts(): Promise<{ success: boolean; data: any[] }> {
-    const data = await this.taskService.getPaymentOverdueAlerts();
+  async getPaymentOverdueAlerts(@Request() req: any): Promise<{ success: boolean; data: any[] }> {
+    const data = await this.taskService.getPaymentOverdueAlerts(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/alerts/payment-overdue'));
     return { success: true, data };
   }
 
@@ -495,7 +523,9 @@ export class DashboardController {
   @RequirePermissions('DASHBOARD_CONFIG_UPDATE')
   async createOrUpdateDashboardConfig(
     @Body() configDto: DashboardConfigDto,
+    @Request() req?: any,
   ): Promise<DashboardConfigResponseDto> {
+    this.assertPlatformAdmin(req); // before the try block: its catch would turn the refusal into a 500
     try {
       if (!configDto.role) {
         throw new Error('Role is required in request body');

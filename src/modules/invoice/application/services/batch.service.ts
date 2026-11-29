@@ -865,6 +865,16 @@ export class BatchService {
   /**
    * Post draft invoices (change status to POSTED/DUE, generate numbers, PDFs)
    */
+  /** Owner company of each (existing) invoice id, so a caller can be checked before anything is posted. */
+  async findInvoiceOwners(invoiceIds: string[]): Promise<Map<string, string | null>> {
+    const owners = new Map<string, string | null>();
+    for (const invoiceId of [...new Set(invoiceIds)]) {
+      const invoice = await this.invoiceRepository.findById(invoiceId);
+      if (invoice) owners.set(invoiceId, invoice.companyId || null);
+    }
+    return owners;
+  }
+
   async postDraftInvoices(
     invoiceIds: string[],
     invoiceDate: Date,

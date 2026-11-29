@@ -24,7 +24,7 @@ export class PcbComplianceReportQueryService {
     private readonly hcfTypeRepository: Repository<HcfTypeEntity>,
   ) {}
 
-  async getReport(filters: PcbComplianceReportRequestDto): Promise<PcbComplianceReportResponseDto> {
+  async getReport(filters: PcbComplianceReportRequestDto, companyId?: string): Promise<PcbComplianceReportResponseDto> {
     const fromDate = (filters.fromDate || '').trim();
     const toDate = (filters.toDate || '').trim();
     if (!fromDate || !toDate) throw new BadRequestException('From date and To date are required');
@@ -45,6 +45,7 @@ export class PcbComplianceReportQueryService {
       .addSelect('COALESCE(SUM(wt.white_weight_kg),0)', 'generatedWhiteQtyKg')
       .where('wt.is_deleted = false')
       .andWhere('wt.pickup_date BETWEEN :fromDate AND :toDate', { fromDate, toDate })
+      .andWhere(companyId ? 'wt.company_id = :companyId' : '1=1', companyId ? { companyId } : {})
       .groupBy('wt.hcf_id')
       .getRawMany();
 
@@ -76,6 +77,7 @@ export class PcbComplianceReportQueryService {
       .addSelect(`SUM(CASE WHEN LOWER(wc.waste_color)='white' THEN COALESCE(wc.weight_kg,0) ELSE 0 END)`, 'receivedWhiteQtyKg')
       .where('wc.is_deleted = false')
       .andWhere('wc.collection_date BETWEEN :fromDate AND :toDate', { fromDate, toDate })
+      .andWhere(companyId ? 'wc.company_id = :companyId' : '1=1', companyId ? { companyId } : {})
       .andWhere('wc.hcf_id IN (:...hcfIds)', { hcfIds })
       .groupBy('wc.hcf_id')
       .getRawMany();

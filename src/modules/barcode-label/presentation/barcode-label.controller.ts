@@ -30,6 +30,7 @@ import { BarcodeType } from '../infrastructure/transaction/barcode-label.entity'
 import { IBarcodeLabelRepository, BARCODE_LABEL_REPOSITORY_TOKEN } from '../domain/interfaces/barcode-label.repository.interface';
 import { IHcfRepository, HCF_REPOSITORY_TOKEN } from '../../hcf/domain/interfaces/hcf.repository.interface';
 import { Inject } from '@nestjs/common';
+import { EntitlementService } from '../../entitlement/application/entitlement.service';
 
 @Controller('barcode-labels')
 @UseGuards(JwtAuthGuard, PermissionsGuard)
@@ -46,6 +47,7 @@ export class BarcodeLabelController {
     private readonly barcodeLabelRepository: IBarcodeLabelRepository,
     @Inject(HCF_REPOSITORY_TOKEN)
     private readonly hcfRepository: IHcfRepository,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   @Post()
@@ -86,8 +88,11 @@ export class BarcodeLabelController {
     @Query('startDate') startDate?: string,
     @Query('endDate') endDate?: string,
     @Query('includeDeleted') includeDeleted?: string,
+    @Request() req?: any,
   ) {
+    const companyId = await this.entitlements.resolveTenant(req?.user, undefined, 'GET /barcode-labels/list');
     const result = await this.barcodeLabelRepository.findWithPagination({
+      companyId,
       page: parseInt(page, 10),
       limit: parseInt(limit, 10),
       search,
@@ -138,8 +143,9 @@ export class BarcodeLabelController {
 
   @Get('summary')
   @RequirePermissions('BARCODE_LABEL_VIEW')
-  async getSummary() {
-    const counts = await this.barcodeLabelRepository.getTotalCounts();
+  async getSummary(@Request() req?: any) {
+    const companyId = await this.entitlements.resolveTenant(req?.user, undefined, 'GET /barcode-labels/summary');
+    const counts = await this.barcodeLabelRepository.getTotalCounts(companyId);
     return {
       success: true,
       data: counts,

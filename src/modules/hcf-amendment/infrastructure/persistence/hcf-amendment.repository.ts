@@ -4,6 +4,7 @@ import { Repository } from 'typeorm';
 import { IHcfAmendmentRepository, HCF_AMENDMENT_REPOSITORY_TOKEN } from '../../domain/interfaces/hcf-amendment.repository.interface';
 import { HcfAmendment } from '../../domain/entities/hcf-amendment.domain.entity';
 import { HcfAmendmentEntity } from './hcf-amendment.entity';
+import { HcfEntity } from '../../../hcf/infrastructure/persistence/hcf.entity';
 import { MasterStatus } from '../../../../common/base/master-data.base.entity';
 
 @Injectable()
@@ -64,6 +65,18 @@ export class HcfAmendmentRepository implements IHcfAmendmentRepository {
       where: { hcfId, isDeleted: false },
       order: { amendmentDate: 'DESC', createdOn: 'DESC' },
     });
+    return entities.map((e) => this.toDomain(e));
+  }
+
+  async findForCompany(companyId: string, filters?: { hcfId?: string; activeOnly?: boolean }): Promise<HcfAmendment[]> {
+    // hcf_amendments has no company column: the owner is the company of the amendment's HCF (hcfs.company_id, same master database)
+    const qb = this.hcfAmendmentRepo.createQueryBuilder('a')
+      .innerJoin(HcfEntity, 'hcf', 'hcf.hcfId = a.hcfId')
+      .where('a.isDeleted = :isDeleted', { isDeleted: false })
+      .andWhere('hcf.companyId = :companyId', { companyId });
+    if (filters?.hcfId) qb.andWhere('a.hcfId = :hcfId', { hcfId: filters.hcfId });
+    if (filters?.activeOnly) qb.andWhere('a.status = :status', { status: MasterStatus.ACTIVE });
+    const entities = await qb.orderBy('a.amendmentDate', 'DESC').addOrderBy('a.createdOn', 'DESC').getMany();
     return entities.map((e) => this.toDomain(e));
   }
 

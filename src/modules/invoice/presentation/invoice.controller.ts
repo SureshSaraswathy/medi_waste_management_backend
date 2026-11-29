@@ -1,3 +1,4 @@
+import { EntitlementService } from '../../entitlement/application/entitlement.service';
 import {
   Controller,
   Get,
@@ -60,6 +61,7 @@ export class InvoiceController {
     private readonly invoicePdfService: InvoicePdfService,
     private readonly invoiceQueueService: InvoiceQueueService,
     private readonly invoiceBulkDownloadService: InvoiceBulkDownloadService,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   @Post()
@@ -161,9 +163,11 @@ export class InvoiceController {
 
   @Get()
   @RequirePermissions('INVOICE_VIEW')
-  async findAll(@Query() query: any) {
+  async findAll(@Query() query: any, @Request() req: any) {
+    // tenant scope (mode aware): a customer is limited to its own company in ENFORCE; a foreign companyId is refused
+    const companyId = await this.entitlements.resolveTenant(req?.user, query.companyId, 'GET /invoices');
     const invoices = await this.getAllInvoicesUseCase.execute({
-      companyId: query.companyId,
+      companyId,
       hcfId: query.hcfId,
       status: query.status,
       financialYear: query.financialYear,
@@ -293,7 +297,7 @@ export class InvoiceController {
 
   @Post('pdf/bulk')
   @RequirePermissions('INVOICE_VIEW')
-  async createBulkPdfJob(@Body() body: BulkInvoicePdfJobDto) {
+  async createBulkPdfJob(@Body() body: BulkInvoicePdfJobDto, @Request() req: any) {
     const max = parseInt(process.env.MAX_BULK_PDF || '25', 10);
 
     if (!body.invoiceIds || body.invoiceIds.length === 0) {
@@ -302,6 +306,12 @@ export class InvoiceController {
 
     if (body.invoiceIds.length > max) {
       throw new BadRequestException(`Too many invoiceIds. Max ${max} per request.`);
+    }
+
+    // every invoice named by the client must belong to the caller: one foreign invoice refuses the job
+    for (const invoiceId of new Set(body.invoiceIds)) {
+      const invoice = await this.getInvoiceUseCase.execute(invoiceId).catch(() => null);
+      if (invoice) await this.entitlements.assertOwnsRecord(req?.user, invoice.companyId, 'POST /invoices/pdf/bulk', `invoice ${invoiceId}`);
     }
 
     const { jobId } = await this.invoiceQueueService.addBulkJob(
@@ -322,6 +332,7 @@ export class InvoiceController {
     @Query('status') status?: BulkDownloadStatus,
     @Query('page') page?: string,
     @Query('pageSize') pageSize?: string,
+    @Request() req?: any,
   ) {
     const normalizedStatus =
       status && Object.values(BulkDownloadStatus).includes(status) ? status : undefined;
@@ -330,6 +341,10 @@ export class InvoiceController {
       status: normalizedStatus,
       page: page ? parseInt(page, 10) : undefined,
       pageSize: pageSize ? parseInt(pageSize, 10) : undefined,
+      // always limited to the caller's customer (not mode dependent): the history lists download tokens, so it must never
+      // include another customer's links. Legacy rows without an owner are therefore hidden from customers; platform
+      // administrators still see everything. Nothing is deleted.
+      companyId: this.entitlements.customerScope(req?.user),
     });
 
     return {

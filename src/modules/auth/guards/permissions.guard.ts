@@ -7,6 +7,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import { PERMISSIONS_KEY } from '../decorators/require-permissions.decorator';
+import { isSuperAdminUser } from '../../entitlement/domain/entitlement.rules';
 
 @Injectable()
 export class PermissionsGuard implements CanActivate {
@@ -16,38 +17,13 @@ export class PermissionsGuard implements CanActivate {
   ) {}
 
   /**
-   * Check if user is SUPER_ADMIN
-   * SUPER_ADMIN bypasses all permission checks
+   * Application Team SuperAdmin: the designated identity on a system-company token (the ONE platform rule, shared with
+   * the entitlement layer). Role names in a token and customer users called "superadmin" never qualify. The wildcard
+   * permission '*' is handled separately below as ordinary RBAC.
    */
   private isSuperAdmin(user: any): boolean {
     if (!user) return false;
-
-    const appConfig = this.configService.get('app');
-    const superAdminConfig = appConfig?.superAdmin || {};
-    
-    // Check by userId
-    if (user.userId === superAdminConfig.userId || 
-        user.userId === '00000000-0000-0000-0000-000000000001') {
-      return true;
-    }
-
-    // Check by email/username (case-insensitive)
-    const userEmail = (user.email || user.userName || '').toLowerCase().trim();
-    const superAdminEmail = (superAdminConfig.email || 'superadmin@medi-waste.io').toLowerCase().trim();
-    const superAdminUsername = (superAdminConfig.username || 'superadmin').toLowerCase().trim();
-    
-    if (userEmail === superAdminEmail || userEmail === superAdminUsername) {
-      return true;
-    }
-
-    // Check by role name in permissions array (if present)
-    if (user.roles && Array.isArray(user.roles)) {
-      if (user.roles.includes('superadmin') || user.roles.includes('SUPER_ADMIN')) {
-        return true;
-      }
-    }
-
-    return false;
+    return isSuperAdminUser(user, this.configService.get('app')?.superAdmin || {});
   }
 
   canActivate(context: ExecutionContext): boolean {
