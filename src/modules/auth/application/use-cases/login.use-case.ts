@@ -91,6 +91,7 @@ export class LoginUseCase {
         null, // SuperAdmin doesn't have a roleId
         this.superAdminConfig.email,
         this.superAdminConfig.username,
+        '00000000-0000-0000-0000-000000000000', // system company: the platform wildcard is granted only to the SuperAdmin identity in this context
       );
 
       // Generate JWT token for super admin if OTP not required
@@ -227,10 +228,12 @@ export class LoginUseCase {
       user.userRoleId || null,
       email,
       user.userName,
+      user.companyId, // customer company: a customer user never receives the platform wildcard by name or e-mail
     );
 
-    // A customer whose Mobile App is not enabled is refused here, before any OTP or token (platform admins are exempt)
-    if (channelClaim === 'MOBILE' && this.channelPolicy && !(Array.isArray(permissions) && permissions.includes('*'))) {
+    // A customer whose Mobile App is not enabled is refused here, before any OTP or token. A wildcard permission is NOT an
+    // exemption; the Application Team SuperAdmin never reaches this point (handled above, and exempt in the service).
+    if (channelClaim === 'MOBILE' && this.channelPolicy) {
       await this.channelPolicy.assertChannelAllowed(user.companyId, 'MOBILE_APP', { userId: user.userId });
     }
 

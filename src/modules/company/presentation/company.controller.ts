@@ -21,6 +21,8 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
+import { ConfigService } from '@nestjs/config';
+import { isSuperAdminUser } from '../../entitlement/domain/entitlement.rules';
 import { CompanyLogoService } from '../application/services/company-logo.service';
 import { MAX_LOGO_BYTES } from '../../../common/storage/image-validator.util';
 import { CreateCompanyUseCase } from '../application/use-cases/create-company.use-case';
@@ -51,6 +53,7 @@ export class CompanyController {
     @Inject(COMPANY_REPOSITORY_TOKEN)
     private readonly companyRepository: ICompanyRepository,
     private readonly companyLogoService: CompanyLogoService,
+    private readonly configService: ConfigService,
   ) {}
 
   /** Adds logoUrl / logoUpdatedAt (read via raw SQL, so it is safe before the migration is applied). */
@@ -62,13 +65,11 @@ export class CompanyController {
 
   /**
    * A customer user may only change or read the logo of ITS OWN company (company id from the verified JWT);
-   * platform administrators (wildcard permission, superadmin role or the SuperAdmin id) may address any company.
+   * ONLY the Application Team SuperAdmin (designated identity on a system-company token) may address any company. A
+   * wildcard permission or a role name inside a customer company is ordinary RBAC and gives no cross-company access.
    */
   private assertOwnCompany(user: any, companyId: string): void {
-    const platformAdmin =
-      (Array.isArray(user?.permissions) && user.permissions.includes('*')) ||
-      (Array.isArray(user?.roles) && (user.roles.includes('superadmin') || user.roles.includes('SUPER_ADMIN'))) ||
-      user?.userId === '00000000-0000-0000-0000-000000000001';
+    const platformAdmin = isSuperAdminUser(user, this.configService.get('app')?.superAdmin);
     if (!platformAdmin && (!user?.companyId || user.companyId !== companyId)) {
       throw new ForbiddenException('You can only manage the logo of your own company');
     }

@@ -89,7 +89,14 @@ const runner = (db) => ({ async query(s, p) { return (await db.query(s, p || [])
   r = await withOtp.post('/auth/verify-otp', { usernameOrEmail: 'alice', otp: '123456' }); ok(r.status === 200 && jwt.verify(r.token, 'test-secret').channel === 'DESKTOP', 'verify-otp on the desktop channel unaffected');
   r = await plain.post('/auth/login', { usernameOrEmail: 'superadmin', password: 'admin123', channel: 'mobile' }); ok(r.status === 200 && jwt.verify(r.token, 'test-secret').channel === 'MOBILE', 'SuperAdmin mobile login is never refused');
   r = await withOtp.post('/auth/verify-otp', { usernameOrEmail: 'superadmin', otp: '123456', channel: 'mobile' }); ok(r.status === 200, 'SuperAdmin verify-otp (mobile) never refused');
-  perms = ['*']; r = await plain.post('/auth/login', MOBILE); ok(r.status === 200, 'a wildcard-permission account (platform admin) is exempt like the existing guards'); perms = ['USER_VIEW'];
+  // A wildcard '*' is ordinary RBAC: inside a customer company it is NOT a licensing exemption (only the SuperAdmin identity is).
+  perms = ['*']; r = await plain.post('/auth/login', MOBILE); ok(r.status === 403 && r.body.code === 'FEATURE_NOT_LICENSED' && !r.token, "a CUSTOMER account holding the wildcard '*' is refused at the mobile login like any customer user (no licence exemption)");
+  r = await withOtp.post('/auth/verify-otp', { usernameOrEmail: 'alice', otp: '123456', channel: 'mobile' }); ok(r.status === 403 && !r.token, "a CUSTOMER wildcard '*' account is also refused at verify-otp (mobile)");
+  r = await plain.post('/auth/login', DESKTOP); ok(r.status === 200, "the customer wildcard account still logs in on the desktop channel (RBAC unchanged)"); perms = ['USER_VIEW'];
+  // The genuine Application Team SuperAdmin keeps the exemption on both authentication paths, and both tokens carry the system company + wildcard.
+  const SYS_CO = '00000000-0000-0000-0000-000000000000';
+  r = await plain.post('/auth/login', { usernameOrEmail: 'superadmin', password: 'admin123', channel: 'mobile' }); { const c = jwt.verify(r.token, 'test-secret'); ok(r.status === 200 && c.companyId === SYS_CO && Array.isArray(c.permissions) && c.permissions.includes('*'), 'SuperAdmin password-login token: system company + wildcard, mobile channel not refused'); }
+  r = await withOtp.post('/auth/verify-otp', { usernameOrEmail: 'superadmin', otp: '123456', channel: 'mobile' }); { const c = r.token ? jwt.verify(r.token, 'test-secret') : {}; ok(r.status === 200 && c.companyId === SYS_CO && Array.isArray(c.permissions) && c.permissions.includes('*'), 'SuperAdmin OTP token: system company + wildcard (same claims as the password login), mobile channel not refused'); }
   owner = B.company_id; r = await plain.post('/auth/login', MOBILE); ok(r.status === 200, 'a user of ANOTHER customer (Mobile App enabled) is unaffected'); owner = A.company_id;
   await setFlag(A.company_id, 'MOBILE_APP', true);
   r = await plain.post('/auth/login', MOBILE); ok(r.status === 200 && jwt.verify(r.token, 'test-secret').channel === 'MOBILE', 'Mobile App re-enabled: the mobile login works again');

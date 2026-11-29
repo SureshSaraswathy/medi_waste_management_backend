@@ -176,9 +176,19 @@ export function planChanges(cat: Catalogue, stored: StoredFlags, changes: Change
   return plan;
 }
 
-/** Super administrator detection, identical to the existing guards (identity based, never role based). */
+/** Company id carried by SuperAdmin tokens (LoginUseCase issues it only for the configured SuperAdmin). */
+export const SYSTEM_COMPANY_ID = '00000000-0000-0000-0000-000000000000';
+
+/**
+ * THE designated SuperAdmin (identity, never a permission or a role). Both parts are required:
+ *   1. the system-company context of the signed token, and
+ *   2. the configured SuperAdmin identity (user id, or e-mail / user name from app.superAdmin).
+ * A user name is unique only WITHIN a customer, so a customer user who happens to be called "superadmin" (or has the
+ * SuperAdmin e-mail) carries a customer company id and is NOT the SuperAdmin. Same rule as the Application Branding
+ * guard (isDesignatedSuperAdmin), with the system company also required for the user-id form.
+ */
 export function isSuperAdminUser(user: any, cfg: { userId?: string; email?: string; username?: string } | undefined): boolean {
-  if (!user) return false;
+  if (!user || user.companyId !== SYSTEM_COMPANY_ID) return false;
   const c = cfg || {};
   if (user.userId && (user.userId === c.userId || user.userId === '00000000-0000-0000-0000-000000000001')) return true;
   const ident = String(user.email || user.userName || '').toLowerCase().trim();
@@ -188,15 +198,26 @@ export function isSuperAdminUser(user: any, cfg: { userId?: string; email?: stri
 }
 
 /**
- * Platform administrator in the sense of the existing PermissionsGuard: the SuperAdmin identity, the wildcard
- * permission or the superadmin role. Exempt from licensing and tenant rules. (Managing entitlements is NOT decided
- * by this: that stays identity-only, see isSuperAdminUser and EntitlementAdminGuard.)
+ * Is this user name or e-mail one of the identities reserved for the Application Team SuperAdmin (the configured user
+ * name and e-mail)? No customer account may be registered with it (checked on user creation and profile update).
+ */
+export function isReservedSuperAdminIdentity(value: any, cfg?: { email?: string; username?: string }): boolean {
+  const v = String(value ?? '').toLowerCase().trim();
+  if (!v) return false;
+  const c = cfg || {};
+  const email = String(c.email || 'superadmin@medi-waste.io').toLowerCase().trim();
+  const username = String(c.username || 'superadmin').toLowerCase().trim();
+  return v === email || v === username;
+}
+
+/**
+ * Platform administrator: exempt from licensing and tenant rules, sees every customer. It is the designated SuperAdmin
+ * and nobody else: neither the wildcard permission nor a role named superadmin grants it, because both can be assigned
+ * inside a customer company. (RBAC itself is unchanged: PermissionsGuard still honours the wildcard for permissions.)
+ * Managing entitlements uses the same identity (EntitlementAdminGuard -> isSuperAdminUser).
  */
 export function isPlatformAdminUser(user: any, cfg?: { userId?: string; email?: string; username?: string }): boolean {
-  if (!user) return false;
-  if (isSuperAdminUser(user, cfg)) return true;
-  if (Array.isArray(user.permissions) && user.permissions.includes('*')) return true;
-  return Array.isArray(user.roles) && (user.roles.includes('superadmin') || user.roles.includes('SUPER_ADMIN'));
+  return isSuperAdminUser(user, cfg);
 }
 
 export function normalizeRoute(path: string): string {

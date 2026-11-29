@@ -1,9 +1,9 @@
-import { ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional, UnprocessableEntityException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Inject, Injectable, Logger, NotFoundException, OnModuleDestroy, OnModuleInit, Optional, UnprocessableEntityException } from '@nestjs/common';
 import { AuthJwtService } from '../../auth/services/jwt.service';
 import { ENTITLEMENT_ALL, EntitlementChangeListener, ListenConnection } from '../infrastructure/entitlement-change-listener';
 import { ConfigService } from '@nestjs/config';
 import {
-  anyEffective, Catalogue, CatalogueNode, ChangeInput, effectiveSets, isCore, isEffective, isPlatformAdminUser, isSuperAdminUser, planChanges, StoredFlags, validateChanges,
+  anyEffective, Catalogue, CatalogueNode, ChangeInput, effectiveSets, isCore, isEffective, isPlatformAdminUser, isReservedSuperAdminIdentity, isSuperAdminUser, planChanges, StoredFlags, validateChanges,
 } from '../domain/entitlement.rules';
 import { EndpointMapRow, EntitlementRepository, ShadowEvent } from '../infrastructure/entitlement.repository';
 
@@ -86,9 +86,9 @@ export class EntitlementService implements OnModuleInit, OnModuleDestroy {
 
   // ------------------------------------------------------------------ helpers
   /**
-   * Platform administrator in the same sense as the existing PermissionsGuard: the SuperAdmin identity, the wildcard
-   * permission '*' or the superadmin role. Used to exempt platform admins from licensing and tenant rules.
-   * Managing entitlements themselves stays identity-only (see EntitlementAdminGuard).
+   * Platform administrator = the Application Team SuperAdmin ONLY: the designated identity on a system-company token
+   * (see isSuperAdminUser). The wildcard permission '*' and role names never qualify. Exempt from licensing, tenant
+   * and channel rules. Managing entitlements uses the same identity (see EntitlementAdminGuard).
    */
   isPlatformAdmin(user: any): boolean {
     const cfg = this.config ? this.config.get('app')?.superAdmin : undefined;
@@ -137,6 +137,14 @@ export class EntitlementService implements OnModuleInit, OnModuleDestroy {
       return this.isPlatformAdmin(payload);
     } catch {
       return false;
+    }
+  }
+
+  /** Refuses a customer user name / e-mail that is reserved for the Application Team SuperAdmin. */
+  assertIdentityNotReserved(ident: { userName?: string | null; email?: string | null }): void {
+    const cfg = this.config ? this.config.get('app')?.superAdmin : undefined;
+    if (isReservedSuperAdminIdentity(ident?.userName, cfg) || isReservedSuperAdminIdentity(ident?.email, cfg)) {
+      throw new BadRequestException('This user name or e-mail address is reserved for the platform administrator and cannot be used.');
     }
   }
 

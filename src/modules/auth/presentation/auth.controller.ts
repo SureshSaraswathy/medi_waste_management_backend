@@ -1,6 +1,7 @@
 import { Controller, Post, Body, HttpCode, HttpStatus, UnauthorizedException, NotFoundException, Get, UseGuards, Request, BadRequestException, Optional, Inject } from '@nestjs/common';
 import { CHANNEL_LOGIN_POLICY, ChannelLoginPolicy } from '../application/channel-login-policy';
 import { ConfigService } from '@nestjs/config';
+import { isSuperAdminUser } from '../../entitlement/domain/entitlement.rules';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { LoginDto } from '../application/dto/login.dto';
@@ -205,6 +206,7 @@ export class AuthController {
           email: this.superAdminConfig.email,
           companyId: '00000000-0000-0000-0000-000000000000',
           userRoleId: null,
+          permissions: ['*'], // same claims as the password login of the SuperAdmin
           channel: verifyOtpDto.channel === 'mobile' ? 'MOBILE' : 'DESKTOP',
         });
 
@@ -287,10 +289,11 @@ export class AuthController {
         user.userRoleId || null,
         userEmail || undefined,
         user.userName,
+        user.companyId,
       );
 
-      // second stage of a mobile login: refuse again if the Mobile App was disabled meanwhile (platform admins exempt)
-      if (verifyOtpDto.channel === 'mobile' && this.channelPolicy && !(Array.isArray(permissions) && permissions.includes('*'))) {
+      // second stage of a mobile login: refuse again if the Mobile App was disabled meanwhile (a wildcard is not an exemption)
+      if (verifyOtpDto.channel === 'mobile' && this.channelPolicy) {
         await this.channelPolicy.assertChannelAllowed(user.companyId, 'MOBILE_APP', { userId: user.userId, route: '/auth/verify-otp' });
       }
 
@@ -347,6 +350,7 @@ export class AuthController {
         roleId,
         user.email,
         user.userName,
+        user.companyId,
       );
 
       return {
@@ -354,7 +358,7 @@ export class AuthController {
         data: {
           userId: user.userId,
           permissions,
-          isSuperAdmin: permissions.includes('*'),
+          isSuperAdmin: isSuperAdminUser(user, this.superAdminConfig), // platform identity, not merely the wildcard
         },
         message: 'Permissions retrieved successfully',
       };
@@ -381,6 +385,7 @@ export class AuthController {
         roleId,
         user.email,
         user.userName,
+        user.companyId,
       );
 
       const isSuperAdmin = permissions.includes('*');

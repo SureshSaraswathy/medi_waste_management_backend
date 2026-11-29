@@ -355,7 +355,7 @@ const runner = (db: any): any => ({
   const hcfUser = JSON.stringify({ userId: 'a0000000-0000-4000-8000-000000000009', userName: 'hcf1', companyId: A.company_id, userType: 'HCF', hcfId: 'h1', permissions: PERMS });
   await setMode('ENFORCE', 'ENFORCE');
   r = await call('POST', '/companies', SUPER, {}); ok(!(r.status === 403 && r.body && r.body.code === 'TENANT_MISMATCH'), 'SuperAdmin is not blocked by the tenant rule when creating a company');
-  r = await call('POST', '/companies', rootNotIdentity, {}); ok(!(r.status === 403 && r.body && r.body.code === 'TENANT_MISMATCH'), "a '*' (platform admin) token is not blocked either, matching the existing permission guard");
+  r = await call('POST', '/companies', rootNotIdentity, {}); ok(r.status === 403 && r.body && r.body.code === 'TENANT_MISMATCH', "a customer-company '*' token is NOT a platform admin: the tenant rule applies to it like to any customer user (identity, not permission)");
   r = await call('POST', '/companies', adminA, {}); ok(r.status === 403 && r.body.code === 'TENANT_MISMATCH', 'a customer user is refused by the tenant rule (even holding COMPANY_CREATE)');
   r = await call('POST', '/companies', nopermA, {}); ok(r.status === 403, 'a user without COMPANY_CREATE is refused (RBAC unchanged)');
   r = await call('GET', '/invoices', rootNotIdentity); ok(r.status === 200, "a '*' token is exempt from licensing like SuperAdmin");

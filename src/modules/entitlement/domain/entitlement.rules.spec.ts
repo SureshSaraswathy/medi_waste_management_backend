@@ -1,5 +1,5 @@
 import {
-  anyEffective, Catalogue, CatalogueNode, effectiveSets, isCore, isEffective, isSuperAdminUser, normalizeRoute, planChanges, StoredFlags, validateChanges,
+  anyEffective, Catalogue, CatalogueNode, effectiveSets, isCore, isEffective, isPlatformAdminUser, isReservedSuperAdminIdentity, isSuperAdminUser, normalizeRoute, planChanges, StoredFlags, validateChanges,
 } from './entitlement.rules';
 
 const n = (code: string, type: CatalogueNode['type'], parent: string | null, extra: Partial<CatalogueNode> = {}): CatalogueNode => ({
@@ -139,15 +139,52 @@ describe('entitlement rules: validating and planning changes', () => {
 
 describe('super administrator detection', () => {
   const cfg = { userId: 'sa-id', email: 'root@x.io', username: 'superadmin' };
-  it('matches by user id, configured email or username', () => {
-    expect(isSuperAdminUser({ userId: 'sa-id' }, cfg)).toBe(true);
-    expect(isSuperAdminUser({ userId: '00000000-0000-0000-0000-000000000001' }, cfg)).toBe(true);
-    expect(isSuperAdminUser({ userId: 'u', email: 'ROOT@x.io' }, cfg)).toBe(true);
-    expect(isSuperAdminUser({ userId: 'u', userName: 'SuperAdmin' }, cfg)).toBe(true);
+  const SYS = '00000000-0000-0000-0000-000000000000';
+  const CUSTOMER = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+  it('matches by user id, configured email or username, on a system-company token', () => {
+    expect(isSuperAdminUser({ userId: 'sa-id', companyId: SYS }, cfg)).toBe(true);
+    expect(isSuperAdminUser({ userId: '00000000-0000-0000-0000-000000000001', companyId: SYS }, cfg)).toBe(true);
+    expect(isSuperAdminUser({ userId: 'u', email: 'ROOT@x.io', companyId: SYS }, cfg)).toBe(true);
+    expect(isSuperAdminUser({ userId: 'u', userName: 'SuperAdmin', companyId: SYS }, cfg)).toBe(true);
   });
   it('never treats a normal admin or a wildcard-permission user as SuperAdmin', () => {
-    expect(isSuperAdminUser({ userId: 'u', userName: 'admin', permissions: ['*'] }, cfg)).toBe(false);
+    expect(isSuperAdminUser({ userId: 'u', userName: 'admin', permissions: ['*'], companyId: CUSTOMER }, cfg)).toBe(false);
     expect(isSuperAdminUser(null, cfg)).toBe(false);
+  });
+  it('a customer-company user with the SuperAdmin name, e-mail or id is NOT the SuperAdmin', () => {
+    expect(isSuperAdminUser({ userId: 'u', userName: 'superadmin', companyId: CUSTOMER }, cfg)).toBe(false);
+    expect(isSuperAdminUser({ userId: 'u', email: 'root@x.io', companyId: CUSTOMER }, cfg)).toBe(false);
+    expect(isSuperAdminUser({ userId: 'sa-id', companyId: CUSTOMER }, cfg)).toBe(false);
+  });
+  it('a missing or mismatched company context is refused', () => {
+    expect(isSuperAdminUser({ userId: 'sa-id' }, cfg)).toBe(false);
+    expect(isSuperAdminUser({ userId: 'sa-id', companyId: null }, cfg)).toBe(false);
+    expect(isSuperAdminUser({ userId: 'sa-id', companyId: SYS.replace(/0$/, '1') }, cfg)).toBe(false);
+    expect(isSuperAdminUser({ userId: 'sa-id', companyId: SYS.toUpperCase() + ' ' }, cfg)).toBe(false);
+  });
+  it('platform administrator is exactly the designated SuperAdmin: no wildcard or role exemption', () => {
+    expect(isPlatformAdminUser({ userId: 'sa-id', companyId: SYS }, cfg)).toBe(true);
+    expect(isPlatformAdminUser({ userId: 'u', userName: 'superadmin', companyId: CUSTOMER }, cfg)).toBe(false);
+    expect(isPlatformAdminUser({ userId: 'u', companyId: CUSTOMER, permissions: ['*'] }, cfg)).toBe(false);
+    expect(isPlatformAdminUser({ userId: 'u', companyId: CUSTOMER, roles: ['superadmin'] }, cfg)).toBe(false);
+    expect(isPlatformAdminUser({ userId: 'u', companyId: CUSTOMER, roles: ['SUPER_ADMIN'] }, cfg)).toBe(false);
+    expect(isPlatformAdminUser({ userId: 'u', companyId: CUSTOMER, permissions: ['COMPANY_EDIT'] }, cfg)).toBe(false);
+    expect(isPlatformAdminUser(undefined, cfg)).toBe(false);
+  });
+});
+
+describe('reserved SuperAdmin identities', () => {
+  const cfg = { email: 'root@x.io', username: 'superadmin' };
+  it('reserves the configured user name and e-mail, ignoring case and spacing', () => {
+    expect(isReservedSuperAdminIdentity('SuperAdmin', cfg)).toBe(true);
+    expect(isReservedSuperAdminIdentity('  ROOT@x.io ', cfg)).toBe(true);
+    expect(isReservedSuperAdminIdentity('superadmin@medi-waste.io', {})).toBe(true);
+  });
+  it('does not reserve ordinary identities or empty values', () => {
+    expect(isReservedSuperAdminIdentity('john', cfg)).toBe(false);
+    expect(isReservedSuperAdminIdentity('', cfg)).toBe(false);
+    expect(isReservedSuperAdminIdentity(null, cfg)).toBe(false);
+    expect(isReservedSuperAdminIdentity(undefined, cfg)).toBe(false);
   });
 });
 

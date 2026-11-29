@@ -6,6 +6,7 @@ import { RolePermissionEntity } from '../../permission/infrastructure/persistenc
 import { PermissionEntity } from '../../permission/infrastructure/persistence/permission.entity';
 import { UserEntity } from '../../user/infrastructure/persistence/user.entity';
 import { ConfigService } from '@nestjs/config';
+import { isSuperAdminUser } from '../../entitlement/domain/entitlement.rules';
 
 /**
  * Permission Service
@@ -30,33 +31,22 @@ export class PermissionService {
   ) {}
 
   /**
-   * Check if user is SUPER_ADMIN
+   * Is this the Application Team SuperAdmin? Uses the ONE platform rule (designated identity AND the system-company
+   * context). A customer user called "superadmin" or holding the SuperAdmin e-mail carries a customer company id and is
+   * NOT the SuperAdmin, so it never receives the platform wildcard from this method.
    */
-  private isSuperAdmin(userId: string, email?: string, userName?: string): boolean {
-    const appConfig = this.configService.get('app');
-    const superAdminConfig = appConfig?.superAdmin || {};
-    
-    // Check by userId
-    if (userId === superAdminConfig.userId || 
-        userId === '00000000-0000-0000-0000-000000000001') {
-      return true;
-    }
-
-    // Check by email/username
-    const userEmail = (email || userName || '').toLowerCase().trim();
-    const superAdminEmail = (superAdminConfig.email || 'superadmin@medi-waste.io').toLowerCase().trim();
-    const superAdminUsername = (superAdminConfig.username || 'superadmin').toLowerCase().trim();
-    
-    return userEmail === superAdminEmail || userEmail === superAdminUsername;
+  private isSuperAdmin(userId: string, email?: string, userName?: string, companyId?: string | null): boolean {
+    const superAdminConfig = this.configService.get('app')?.superAdmin || {};
+    return isSuperAdminUser({ userId, email, userName, companyId }, superAdminConfig);
   }
 
   /**
    * Load permissions for a user based on their role
    * This should be called after successful authentication
    */
-  async loadUserPermissions(userId: string, roleId: string | null, email?: string, userName?: string): Promise<string[]> {
-    // SUPER_ADMIN gets all permissions
-    if (this.isSuperAdmin(userId, email, userName)) {
+  async loadUserPermissions(userId: string, roleId: string | null, email?: string, userName?: string, companyId?: string | null): Promise<string[]> {
+    // The Application Team SuperAdmin (identity + system company) gets all permissions
+    if (this.isSuperAdmin(userId, email, userName, companyId)) {
       return ['*']; // Wildcard means all permissions
     }
 
@@ -106,7 +96,7 @@ export class PermissionService {
     email?: string,
   ): Promise<UserPayload> {
     const permissions = roleId
-      ? await this.loadUserPermissions(userId, roleId, email, userName)
+      ? await this.loadUserPermissions(userId, roleId, email, userName, companyId)
       : [];
 
     return {

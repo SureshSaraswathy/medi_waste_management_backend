@@ -1,5 +1,6 @@
 import { CanActivate, ExecutionContext, ForbiddenException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { isSuperAdminUser } from '../../entitlement/domain/entitlement.rules';
 
 /**
  * Allows only the SuperAdmin identity. Unlike a permission check, a role holding a normal permission set cannot pass
@@ -11,17 +12,11 @@ import { ConfigService } from '@nestjs/config';
 const SYSTEM_COMPANY_ID = '00000000-0000-0000-0000-000000000000';
 
 /**
- * THE rule for "designated SuperAdmin" (identity, not permissions): the configured / default SuperAdmin user id, or the
- * SuperAdmin user name / e-mail on a token of the system company. A wildcard permission or a role name never qualifies.
- * Used by SuperAdminGuard and by GET /branding/access, so the UI and the API cannot disagree.
+ * THE rule for "designated SuperAdmin" (identity AND system-company context; a wildcard permission or a role name never
+ * qualifies). It is the same function the entitlement layer and PermissionsGuard use, so the UI and every API agree.
  */
 export function isDesignatedSuperAdmin(user: any, cfg: { userId?: string; email?: string; username?: string } = {}): boolean {
-  if (!user) return false;
-  const ident = String(user.email || user.userName || '').toLowerCase().trim();
-  const adminEmail = String(cfg.email || 'superadmin@medi-waste.io').toLowerCase().trim();
-  const adminUser = String(cfg.username || 'superadmin').toLowerCase().trim();
-  const bySystemIdentity = (ident === adminEmail || ident === adminUser) && user.companyId === SYSTEM_COMPANY_ID;
-  return (!!cfg.userId && user.userId === cfg.userId) || user.userId === '00000000-0000-0000-0000-000000000001' || bySystemIdentity;
+  return isSuperAdminUser(user, cfg);
 }
 
 @Injectable()
