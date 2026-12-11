@@ -58,11 +58,11 @@ export class DashboardCatalogService {
       },
       {
         code: 'ACTIVE_USERS',
-        title: 'Active Users',
+        title: 'Active Accounts',
         api: '/api/v1/dashboard/kpi/active-users',
         format: 'number',
         roles: ['Manager', 'SuperAdmin'],
-        description: 'Number of active users in the system',
+        description: 'Accounts whose status is Active (account status, not actual logins or recent activity)',
       },
       {
         code: 'ERRORS_TODAY',
@@ -70,7 +70,7 @@ export class DashboardCatalogService {
         api: '/api/v1/dashboard/kpi/errors-today',
         format: 'number',
         roles: ['SuperAdmin'],
-        description: 'Number of errors logged today',
+        description: 'Not available yet: there is no error log table',
       },
     ];
 

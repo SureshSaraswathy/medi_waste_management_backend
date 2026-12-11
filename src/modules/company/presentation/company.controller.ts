@@ -23,6 +23,7 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { ConfigService } from '@nestjs/config';
 import { isSuperAdminUser } from '../../entitlement/domain/entitlement.rules';
+import { EntitlementService } from '../../entitlement/application/entitlement.service';
 import { CompanyLogoService } from '../application/services/company-logo.service';
 import { MAX_LOGO_BYTES } from '../../../common/storage/image-validator.util';
 import { CreateCompanyUseCase } from '../application/use-cases/create-company.use-case';
@@ -54,6 +55,7 @@ export class CompanyController {
     private readonly companyRepository: ICompanyRepository,
     private readonly companyLogoService: CompanyLogoService,
     private readonly configService: ConfigService,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   /** Adds logoUrl / logoUpdatedAt (read via raw SQL, so it is safe before the migration is applied). */
@@ -101,8 +103,13 @@ export class CompanyController {
 
   @Get()
   @RequirePermissions('COMPANY_VIEW')
-  async findAll(@Query('activeOnly') activeOnly?: string) {
-    const entities = await this.companyRepository.getAllEntities(activeOnly === 'true');
+  async findAll(@Query('activeOnly') activeOnly?: string, @Request() req?: any) {
+    // A customer only ever receives ITS OWN company, whatever the rollout mode (EntitlementInterceptor filters this list only in ENFORCE) and
+    // whatever permissions it holds (the wildcard '*' is not an exemption). The company comes from the signed token; nothing in the request
+    // can widen it. Only the platform SuperAdmin receives every company. A token without a company gets 403.
+    const scope = this.entitlements.customerScope(req?.user);
+    let entities = await this.companyRepository.getAllEntities(activeOnly === 'true');
+    if (scope) entities = entities.filter((e) => String(e.companyId) === scope);
     const logos = await this.companyRepository.getLogoInfoMap();
     return {
       success: true,

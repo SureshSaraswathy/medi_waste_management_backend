@@ -106,6 +106,8 @@ export class LookupBarcodeUseCase {
         return WasteColor.RED;
       case 'White':
         return WasteColor.WHITE;
+      case 'Blue':
+        return WasteColor.BLUE;
       default:
         return WasteColor.YELLOW;
     }

@@ -19,6 +19,7 @@ export enum WasteColor {
   YELLOW = 'Yellow',
   RED = 'Red',
   WHITE = 'White',
+  BLUE = 'Blue',
 }
 
 @Entity('waste_collections')

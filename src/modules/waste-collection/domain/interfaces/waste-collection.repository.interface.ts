@@ -4,6 +4,10 @@ export const WASTE_COLLECTION_REPOSITORY_TOKEN = 'WASTE_COLLECTION_REPOSITORY';
 
 export interface IWasteCollectionRepository {
   create(wasteCollection: WasteCollection): Promise<WasteCollection>;
+  /** Insert inside an already-open transaction (the caller commits or rolls back). `transactionManager` is the TypeORM EntityManager of that transaction. */
+  createWithin(wasteCollection: WasteCollection, transactionManager: unknown): Promise<WasteCollection>;
+  /** One multi-row insert inside an already-open transaction (Bulk Collection). */
+  createManyWithin(wasteCollections: WasteCollection[], transactionManager: unknown): Promise<void>;
   findById(wasteCollectionId: string): Promise<WasteCollection | null>;
   findAll(): Promise<WasteCollection[]>;
   findByBarcodeAndDate(barcode: string, date: Date): Promise<WasteCollection | null>;

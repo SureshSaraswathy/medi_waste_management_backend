@@ -21,6 +21,7 @@ import { Repository } from 'typeorm';
 import { PermissionEntity } from '../infrastructure/persistence/permission.entity';
 import { RolePermissionEntity } from '../infrastructure/persistence/role-permission.entity';
 import { RoleEntity } from '../../role/infrastructure/persistence/role.entity';
+import { EntitlementService } from '../../entitlement/application/entitlement.service';
 
 type ReplaceRolePermissionsBody = {
   permissionCodes: string[];
@@ -46,7 +47,19 @@ export class PermissionsController {
     private readonly rolePermissionRepo: Repository<RolePermissionEntity>,
     @InjectRepository(RoleEntity, 'master')
     private readonly roleRepo: Repository<RoleEntity>,
+    private readonly entitlements: EntitlementService,
   ) {}
+
+  /**
+   * Tenant boundary for the role endpoints, independent of the rollout modes (EntitlementInterceptor only enforces tenancy in
+   * SHADOW / ENFORCE, so with tenant_mode OFF a customer could otherwise read or replace another customer's role by its id).
+   * A customer may only act on a role of its OWN company (taken from the signed token). Platform administrators are not limited.
+   * A foreign role is reported exactly like a missing one, so its existence is never confirmed to another customer.
+   */
+  private assertRoleInScope(role: RoleEntity, req: any): void {
+    const scope = this.entitlements.customerScope(req?.user);
+    if (scope && String(role.companyId) !== scope) throw new NotFoundException('Role not found');
+  }
 
   @Get('me')
   @UseGuards(JwtAuthGuard)
@@ -57,17 +70,8 @@ export class PermissionsController {
       throw new UnauthorizedException('User not authenticated');
     }
 
-    // Tokens use `userRoleId` in this codebase; keep backward compatibility with `roleId`.
-    const roleId: string | null = user.userRoleId ?? user.roleId ?? null;
-
-    // Fallback: reload from DB using existing tables (roles/role_permissions/permissions)
-    const permissions = await this.permissionService.loadUserPermissions(
-      user.userId,
-      roleId,
-      user.email,
-      user.userName,
-      user.companyId,
-    );
+    // Reloaded from the DB (roles / role_permissions / permissions) for customer users; an HCF principal gets its signed token permissions.
+    const permissions = await this.permissionService.loadPermissionsForPrincipal(user);
 
     return { success: true, data: permissions, message: 'Permissions retrieved successfully' };
   }
@@ -109,9 +113,10 @@ export class PermissionsController {
   @UseGuards(JwtAuthGuard, PermissionsGuard)
   @RequirePermissions('ROLE_PERMISSIONS_MANAGE')
   @HttpCode(HttpStatus.OK)
-  async getRolePermissions(@Param('roleId') roleId: string) {
+  async getRolePermissions(@Param('roleId') roleId: string, @Request() req: any) {
     const role = await this.roleRepo.findOne({ where: { roleId } as any });
     if (!role) throw new NotFoundException('Role not found');
+    this.assertRoleInScope(role, req);
 
     const links = await this.rolePermissionRepo.find({
       where: { roleId } as any,
@@ -138,9 +143,11 @@ export class PermissionsController {
   async replaceRolePermissions(
     @Param('roleId') roleId: string,
     @Body() body: ReplaceRolePermissionsBody,
+    @Request() req: any,
   ) {
     const role = await this.roleRepo.findOne({ where: { roleId } as any });
     if (!role) throw new NotFoundException('Role not found');
+    this.assertRoleInScope(role, req);
 
     const permissionCodes = Array.isArray(body?.permissionCodes) ? body.permissionCodes : null;
     if (!permissionCodes) {
@@ -166,14 +173,18 @@ export class PermissionsController {
         throw new BadRequestException(`Unknown permission_code(s): ${unknown.join(', ')}`);
       }
 
-      // Replace mappings
-      await this.rolePermissionRepo.delete({ roleId } as any);
-      await this.rolePermissionRepo.insert(
-        found.map((p) => ({
-          roleId,
-          permissionId: p.permissionId,
-        })) as any,
-      );
+      // Replace mappings. One transaction: if the insert fails the delete is rolled back, so the role is never left with NO permissions
+      // (which would send every user of the role to Not Authorized).
+      await this.rolePermissionRepo.manager.transaction(async (manager) => {
+        await manager.delete(RolePermissionEntity, { roleId } as any);
+        await manager.insert(
+          RolePermissionEntity,
+          found.map((p) => ({
+            roleId,
+            permissionId: p.permissionId,
+          })) as any,
+        );
+      });
     } else {
       // Clear mappings
       await this.rolePermissionRepo.delete({ roleId } as any);

@@ -41,6 +41,21 @@ export class PermissionService {
   }
 
   /**
+   * Permissions of the authenticated principal (what GET /auth/permissions and GET /permissions/me answer).
+   * An HCF portal principal has NO role: its fixed permission list is signed into its token when it logs in (userType 'HCF', issued only by the
+   * HCF login), so that signed list is returned. Reading the role gave an empty list, which sent every HCF user to Not Authorized.
+   * Every other principal (customer users, the platform SuperAdmin) is resolved exactly as before.
+   */
+  async loadPermissionsForPrincipal(user: any): Promise<string[]> {
+    if (user?.userType === 'HCF') {
+      return Array.isArray(user.permissions) ? user.permissions.filter((p: unknown): p is string => typeof p === 'string' && p.length > 0) : [];
+    }
+    // Tokens in this codebase use `userRoleId`; some older payloads use `roleId`.
+    const roleId: string | null = user?.userRoleId ?? user?.roleId ?? null;
+    return this.loadUserPermissions(user?.userId, roleId, user?.email, user?.userName, user?.companyId);
+  }
+
+  /**
    * Load permissions for a user based on their role
    * This should be called after successful authentication
    */

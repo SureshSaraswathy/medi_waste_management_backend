@@ -124,19 +124,19 @@ const refusedWith = async (fn) => { try { await fn(); return null; } catch (e) {
   }
 
   // ---------------------------------------------------------------------------------------------------------------------------
-  console.log('[4] Dashboard KPI / chart / table / task handlers pass the scope to the services');
+  console.log('[4] Dashboard KPI / chart / table / task handlers pass the caller\'s own company to the services in EVERY mode');
   for (const mode of MODES) {
     const names = [['kpiService', ['getTotalInvoices', 'getPendingInvoices', 'getTotalRevenue', 'getPendingPayments', 'getReceiptsToday']], ['chartService', ['getMonthlyRevenue', 'getPaymentStatus', 'getInvoiceAging']], ['taskService', ['getPendingApprovals', 'getPaymentOverdueAlerts']]];
     const tables = ['getRecentInvoices', 'getRecentPayments', 'getPendingReceipts'];
     const mk = () => { const c = Object.create(DashboardController.prototype); c.entitlements = ent(mode); for (const [svc, ms] of names) { c[svc] = {}; for (const m of ms) c[svc][m] = rec({}); } c.tableService = {}; for (const m of tables) c.tableService[m] = rec({}); return c; };
     for (const who of ['own', 'star', 'sa']) {
-      const c = mk(); let good = true; const exp = who === 'sa' ? undefined : mode === 'ENFORCE' ? A : undefined;
+      const c = mk(); let good = true; const exp = who === 'sa' ? undefined : A; // a customer is limited to its own company in EVERY mode (customerScope); only the platform SuperAdmin is unlimited
       for (const [svc, ms] of names) for (const m of ms) { await c[m]({ user: USERS[who] }); if (c[svc][m].calls[0][0] !== exp) good = false; }
       for (const m of tables) { await c[m](undefined, { user: USERS[who] }); const call = c.tableService[m].calls[0]; if (call[0] !== 10 || call[1] !== exp) good = false; }
       ok(good, `${mode} ${who}: all 13 data handlers receive ${exp ? 'the own company' : 'no company limit'}`);
     }
     const c = mk(); const r = await refusedWith(() => c.getTotalInvoices({ user: USERS.noCo }));
-    ok(mode === 'ENFORCE' ? r === 'TENANT_MISMATCH' && c.kpiService.getTotalInvoices.calls.length === 0 : r === null, `${mode} no company on the token: ${mode === 'ENFORCE' ? 'refused' : 'unchanged'}`);
+    ok(r === 'FORBIDDEN' && c.kpiService.getTotalInvoices.calls.length === 0, `${mode} no company on the token: refused (403), whatever the mode`, String(r));
   }
 
   console.log('[4b] Dashboard KPI service: the where clauses really contain the company');

@@ -20,6 +20,15 @@ import { UpdateWasteCollectionUseCase } from '../application/use-cases/update-wa
 import { DeleteWasteCollectionUseCase } from '../application/use-cases/delete-waste-collection.use-case';
 import { LookupBarcodeUseCase } from '../application/use-cases/lookup-barcode.use-case';
 import { CollectWasteUseCase } from '../application/use-cases/collect-waste.use-case';
+import { ValidateBulkCollectionUseCase } from '../application/use-cases/validate-bulk-collection.use-case';
+import { CreateBulkCollectionUseCase } from '../application/use-cases/create-bulk-collection.use-case';
+import { GetBulkCollectionUseCase } from '../application/use-cases/get-bulk-collection.use-case';
+import { CancelBulkCollectionUseCase } from '../application/use-cases/cancel-bulk-collection.use-case';
+import { BulkCreateRequestDto, BulkValidateRequestDto } from '../application/dto/bulk-waste-collection.dto';
+import { ListBulkBatchesQueryDto } from '../application/dto/bulk-batch-list.dto';
+import { ListBulkBatchesUseCase } from '../application/use-cases/list-bulk-batches.use-case';
+import { toWasteCollectionResponse } from '../application/services/waste-collection-response.mapper';
+import { EntitlementService } from '../../entitlement/application/entitlement.service';
 import { CreateWasteCollectionDto } from '../application/dto/create-waste-collection.dto';
 import { UpdateWasteCollectionDto } from '../application/dto/update-waste-collection.dto';
 import { WasteCollectionResponseDto } from '../application/dto/waste-collection-response.dto';
@@ -41,6 +50,12 @@ export class WasteCollectionController {
     private readonly deleteWasteCollectionUseCase: DeleteWasteCollectionUseCase,
     private readonly lookupBarcodeUseCase: LookupBarcodeUseCase,
     private readonly collectWasteUseCase: CollectWasteUseCase,
+    private readonly validateBulkCollectionUseCase: ValidateBulkCollectionUseCase,
+    private readonly createBulkCollectionUseCase: CreateBulkCollectionUseCase,
+    private readonly getBulkCollectionUseCase: GetBulkCollectionUseCase,
+    private readonly cancelBulkCollectionUseCase: CancelBulkCollectionUseCase,
+    private readonly listBulkBatchesUseCase: ListBulkBatchesUseCase,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   @Get('barcode/:barcode')
@@ -52,6 +67,47 @@ export class WasteCollectionController {
       data: lookupResult,
       message: 'Barcode lookup successful',
     };
+  }
+
+  // ---- Bulk Waste Collection. The caller's company is always taken from the verified token (customerScope), in code,
+  // whatever the entitlement rollout mode is; a customer can never validate, save, read or cancel another customer's batch.
+  @Post('bulk/validate')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('WASTE_COLLECTION_CREATE')
+  async bulkValidate(@Body() dto: BulkValidateRequestDto, @Request() req: any) {
+    const data = await this.validateBulkCollectionUseCase.execute(dto, this.entitlements.customerScope(req.user));
+    return { success: true, data, message: 'Bulk collection validated' };
+  }
+
+  @Post('bulk')
+  @HttpCode(HttpStatus.CREATED)
+  @RequirePermissions('WASTE_COLLECTION_CREATE')
+  async bulkCreate(@Body() dto: BulkCreateRequestDto, @Request() req: any) {
+    const data = await this.createBulkCollectionUseCase.execute(dto, this.entitlements.customerScope(req.user), req.user?.userId);
+    return { success: true, data, message: 'Bulk collection saved' };
+  }
+
+  /** Batch history (cancelled batches included), filtered and paginated on the server. Declared before bulk/:batchId and :id. */
+  @Get('bulk')
+  @RequirePermissions('WASTE_COLLECTION_VIEW')
+  async bulkList(@Query() query: ListBulkBatchesQueryDto, @Request() req: any) {
+    const data = await this.listBulkBatchesUseCase.execute(query, this.entitlements.customerScope(req.user));
+    return { success: true, data, message: 'Bulk collections retrieved' };
+  }
+
+  @Get('bulk/:batchId')
+  @RequirePermissions('WASTE_COLLECTION_VIEW')
+  async bulkFind(@Param('batchId') batchId: string, @Request() req: any) {
+    const data = await this.getBulkCollectionUseCase.execute(batchId, this.entitlements.customerScope(req.user));
+    return { success: true, data, message: 'Bulk collection retrieved' };
+  }
+
+  @Post('bulk/:batchId/cancel')
+  @HttpCode(HttpStatus.OK)
+  @RequirePermissions('WASTE_COLLECTION_DELETE')
+  async bulkCancel(@Param('batchId') batchId: string, @Request() req: any) {
+    const data = await this.cancelBulkCollectionUseCase.execute(batchId, this.entitlements.customerScope(req.user), req.user?.userId);
+    return { success: true, data, message: 'Bulk collection cancelled' };
   }
 
   @Post()
@@ -176,63 +232,6 @@ export class WasteCollectionController {
   }
 
   private toResponseDto(wasteCollection: any): WasteCollectionResponseDto {
-    if (!wasteCollection) {
-      throw new Error('WasteCollection is null or undefined');
-    }
-
-    const formatDateTime = (date: any): string => {
-      if (!date) return new Date().toISOString();
-      if (date instanceof Date) {
-        return date.toISOString();
-      }
-      if (typeof date === 'string') {
-        const parsed = new Date(date);
-        if (isNaN(parsed.getTime())) {
-          return new Date().toISOString();
-        }
-        return parsed.toISOString();
-      }
-      return new Date().toISOString();
-    };
-
-    const formatDate = (date: any): string => {
-      if (!date) return new Date().toISOString().split('T')[0];
-      if (date instanceof Date) {
-        return date.toISOString().split('T')[0];
-      }
-      if (typeof date === 'string') {
-        const parsed = new Date(date);
-        if (isNaN(parsed.getTime())) {
-          return new Date().toISOString().split('T')[0];
-        }
-        return parsed.toISOString().split('T')[0];
-      }
-      return new Date().toISOString().split('T')[0];
-    };
-
-    const wasteCollectionId = wasteCollection.id || wasteCollection.wasteCollectionId;
-    if (!wasteCollectionId) {
-      console.error('[WasteCollectionController] WasteCollection missing id:', wasteCollection);
-      throw new Error('WasteCollection missing id property');
-    }
-
-    return {
-      id: wasteCollectionId,
-      barcode: wasteCollection.barcode || '',
-      collectionDate: formatDate(wasteCollection.collectionDate),
-      companyId: wasteCollection.companyId || '',
-      hcfId: wasteCollection.hcfId || '',
-      wasteColor: wasteCollection.wasteColor || 'Yellow',
-      weightKg: wasteCollection.weightKg || undefined,
-      status: wasteCollection.status || 'Pending',
-      routeAssignmentId: wasteCollection.routeAssignmentId || undefined,
-      collectedBy: wasteCollection.collectedBy || undefined,
-      collectedAt: wasteCollection.collectedAt ? formatDateTime(wasteCollection.collectedAt) : undefined,
-      notes: wasteCollection.notes || undefined,
-      createdBy: wasteCollection.createdBy || undefined,
-      createdOn: formatDateTime(wasteCollection.createdOn),
-      modifiedBy: wasteCollection.modifiedBy || undefined,
-      modifiedOn: formatDateTime(wasteCollection.modifiedOn),
-    };
+    return toWasteCollectionResponse(wasteCollection);
   }
 }
