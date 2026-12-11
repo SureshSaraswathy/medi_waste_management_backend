@@ -124,6 +124,8 @@ function classify(e) {
       if (p === '/invoices/generate-weight') return x(['FINANCE.INVOICE_GENERATION.GENERATE_BY_WEIGHT']);
       if (p === '/invoices/generate-month') return x(['FINANCE.INVOICE_GENERATION.GENERATE_BY_MONTH']);
       if (/\/pdf(\/base64)?$/.test(p) && e.method === 'GET') return x(['FINANCE.INVOICE_MGMT.DOWNLOAD_PDF', 'FINANCE.INVOICE_MGMT.PRINT']);
+      // the Bulk ZIP Download Report's history list is a REPORT operation: it has its own entitlement, independent of Finance
+      if (p === '/invoices/pdf/bulk-downloads' && e.method === 'GET') return x(['REPORTS.FINANCE_BILLING.BULK_ZIP_REPORT']);
       if (/^\/invoices\/pdf\/bulk/.test(p)) return x(['FINANCE.INVOICE_MGMT.BULK_ZIP']);
       if (p === '/invoices/:id/post') return x(['FINANCE.INVOICE_MGMT.POST']);
       if (p === '/invoices/:id' && e.method === 'PUT') return x(['FINANCE.INVOICE_MGMT.EDIT']);
@@ -204,6 +206,10 @@ const OVERRIDES = [
   // scoped inside the controller: customer users are limited to their own company, SuperAdmin may pass ?companyId
   [/^\/users\/username\/:userName$/, { mode: 'IN_CODE', note: 'Scoped to the caller company inside UserController.findByUsername' }, 'userName'],
   [/^\/permissions\/roles\/:roleId$/, direct(M, 'roles', 'role_id'), 'roleId'],
+  // Bulk Waste Collection: the path parameter is a BATCH id (a marker kept in waste_collections.notes), NOT a waste_collection_id,
+  // so a direct lookup against waste_collections.waste_collection_id would be wrong. Scoped inside the use cases with
+  // EntitlementService.customerScope(): another customer's batch answers 404, and this is always on, independent of the modes.
+  [/^\/waste-collections\/bulk\/:batchId(\/cancel)?$/, { mode: 'IN_CODE', note: 'Batch id is not a collection id: scoped inside the Bulk Waste Collection use cases via customerScope()' }, 'batchId'],
 ];
 function ownership(e, cls) {
   if (cls.source === 'EXEMPT') return null;

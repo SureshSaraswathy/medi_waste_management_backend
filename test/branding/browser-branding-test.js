@@ -90,7 +90,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   for (const p of ROUTES) {
     await nav(page, p);
     const m = await page.evaluate(() => { const el = document.querySelector('.dashboard-main, .app-layout__content, .dashboard-shell__main'); if (!el) return { none: true, url: location.pathname }; const cs = getComputedStyle(el, '::after'); return { content: cs.content, h: parseFloat(cs.height) || 0, url: location.pathname }; });
-    const good = !m.none && /\u00A9 Copyright TpointTech\.com\. All Rights Reserved\./.test(m.content) && !/Quadruple/.test(m.content) && m.h > 15;
+    const good = !m.none && /\u00A9 Copyright QuadrupleIndia\.com\. All Rights Reserved\./.test(m.content) && !/TpointTech/.test(m.content) && m.h > 15;
     if (!good) { bad++; console.log('   problem', p, JSON.stringify(m)); }
   }
   ok(bad === 0, `the same footer text is rendered on all ${ROUTES.length} checked authenticated routes`);
@@ -171,7 +171,7 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   console.log('\n[9] copyright footer on mobile pages (390x844), text single-sourced');
   const MOBILE = ['/mobile/home', '/mobile/scan', '/mobile/waste-entry', '/mobile/waste-collections', '/mobile/assign-hospital', '/mobile/assigned-hcfs', '/mobile/analytics', '/mobile/hcf-master', '/mobile/profile', '/mobile/settings'];
-  const FOOT = /^"© Copyright TpointTech\.com\. All Rights Reserved\."$/;
+  const FOOT = /^"© Copyright QuadrupleIndia\.com\. All Rights Reserved\."$/;
   const toEnd = () => { window.scrollTo(0, 1e6); document.querySelectorAll('*').forEach((e) => { const o = getComputedStyle(e).overflowY; if ((o === 'auto' || o === 'scroll') && e.scrollHeight > e.clientHeight + 1) e.scrollTop = 1e6; }); };
   const footInfo = () => {
     const pick = ['.mobile-page-content', '.mobile-login-container', '.mobile-login-page', '.app-shell'].map((s) => document.querySelector(s)).find(Boolean);
@@ -206,10 +206,10 @@ const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
   console.log('\n[10] desktop: same text everywhere, no old text in the built bundle, single source');
   const strings = (() => { const out = []; const walk = (d) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walk(f); else if (/\.(js|css|html)$/.test(e.name)) out.push(f); } }; walk(DIST); return out; })();
-  const hits = strings.filter((f) => /TpointTech\.com/.test(fs.readFileSync(f, 'utf8')));
-  const old = strings.filter((f) => /Copyright QuadrupleIndia/.test(fs.readFileSync(f, 'utf8')));
+  const hits = strings.filter((f) => /QuadrupleIndia\.com/.test(fs.readFileSync(f, 'utf8')));
+  const old = strings.filter((f) => /Copyright TpointTech/.test(fs.readFileSync(f, 'utf8')));
   ok(hits.length === 1 && /\.css$/.test(hits[0]), 'built bundle: the footer text exists in exactly one place (one CSS file)', JSON.stringify(hits));
-  ok(old.length === 0, 'built bundle: the old "Copyright QuadrupleIndia" text is gone');
+  ok(old.length === 0, 'built bundle: the old "Copyright TpointTech" text is gone');
   if (SRC_CSS) {
     const walkSrc = (d, acc = []) => { for (const e of fs.readdirSync(d, { withFileTypes: true })) { const f = path.join(d, e.name); if (e.isDirectory()) walkSrc(f, acc); else if (/\.(tsx?|css)$/.test(e.name)) acc.push(f); } return acc; };
     const srcHits = walkSrc(SRC_CSS).filter((f) => /All Rights Reserved/.test(fs.readFileSync(f, 'utf8')));

@@ -23,6 +23,7 @@ import { DashboardTableService } from './services/dashboard-table.service';
 import { DashboardTaskService } from './services/dashboard-task.service';
 import { DashboardCatalogService } from './services/dashboard-catalog.service';
 import { InvoiceEntity } from '../invoice/infrastructure/transaction/invoice.entity';
+import { UserEntity } from '../user/infrastructure/persistence/user.entity';
 import { PaymentEntity } from '../payment/infrastructure/transaction/payment.entity';
 import { DashboardConfigEntity } from './entities/dashboard-config.entity';
 
@@ -32,6 +33,8 @@ import { DashboardConfigEntity } from './entities/dashboard-config.entity';
     // Dashboard APIs are read-only and do not modify business logic
     TypeOrmModule.forFeature([InvoiceEntity], 'transaction'),
     TypeOrmModule.forFeature([PaymentEntity], 'transaction'),
+    // User accounts (master database) for the Active Accounts KPI: read-only count
+    TypeOrmModule.forFeature([UserEntity], 'master'),
     // Dashboard configuration entity (stored in report database)
     TypeOrmModule.forFeature([DashboardConfigEntity], 'report'),
   ],

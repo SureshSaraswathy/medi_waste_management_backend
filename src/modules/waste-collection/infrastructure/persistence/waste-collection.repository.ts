@@ -1,6 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { EntityManager, Repository } from 'typeorm';
 import { IWasteCollectionRepository, WASTE_COLLECTION_REPOSITORY_TOKEN } from '../../domain/interfaces/waste-collection.repository.interface';
 import { WasteCollection } from '../../domain/entities/waste-collection.domain.entity';
 import { WasteCollectionEntity } from '../transaction/waste-collection.entity';
@@ -16,6 +16,20 @@ export class WasteCollectionRepository implements IWasteCollectionRepository {
     const entity = this.toEntity(wasteCollection);
     const saved = await this.wasteCollectionRepo.save(entity);
     return this.toDomain(saved);
+  }
+
+  async createWithin(wasteCollection: WasteCollection, transactionManager: unknown): Promise<WasteCollection> {
+    const entity = this.toEntity(wasteCollection);
+    const saved = await (transactionManager as EntityManager).save(WasteCollectionEntity, entity);
+    return this.toDomain(saved);
+  }
+
+  async createManyWithin(wasteCollections: WasteCollection[], transactionManager: unknown): Promise<void> {
+    if (wasteCollections.length === 0) return;
+    await (transactionManager as EntityManager).insert(
+      WasteCollectionEntity,
+      wasteCollections.map((wc) => this.toEntity(wc)),
+    );
   }
 
   async findById(wasteCollectionId: string): Promise<WasteCollection | null> {

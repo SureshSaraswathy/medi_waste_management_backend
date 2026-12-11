@@ -340,18 +340,9 @@ export class AuthController {
         throw new UnauthorizedException('User not authenticated');
       }
 
-      // Tokens in this codebase use `userRoleId` in the JWT payload.
-      // Some older payloads may use `roleId`, so we support both.
-      const roleId: string | null = user.userRoleId ?? user.roleId ?? null;
-
-      // Load permissions for the user
-      const permissions = await this.permissionService.loadUserPermissions(
-        user.userId,
-        roleId,
-        user.email,
-        user.userName,
-        user.companyId,
-      );
+      // Customer users: from their role (tokens use `userRoleId`, older ones `roleId`). An HCF portal principal has no role: it gets the
+      // permission list signed into its token at HCF login.
+      const permissions = await this.permissionService.loadPermissionsForPrincipal(user);
 
       return {
         success: true,

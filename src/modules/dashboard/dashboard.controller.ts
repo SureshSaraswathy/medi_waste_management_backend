@@ -171,6 +171,9 @@ export class DashboardController {
 
   // ============================================
   // DASHBOARD KPI ENDPOINTS
+  // Every company-scoped endpoint below limits a customer to its OWN company through customerScope, in every tenant mode (OFF, SHADOW and
+  // ENFORCE alike): these are aggregates and rows of invoices/payments, so they must never depend on the rollout switch. Only the platform
+  // SuperAdmin is unrestricted; a customer token without a company is refused (403). A companyId sent by the client is never read.
   // All KPI endpoints are READ-ONLY and do not modify business logic
   // ============================================
 
@@ -182,7 +185,7 @@ export class DashboardController {
   @Get('kpi/total-invoices')
   @RequirePermissions('DASHBOARD_VIEW')
   async getTotalInvoices(@Request() req: any): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
-    const data = await this.kpiService.getTotalInvoices(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/kpi/total-invoices'));
+    const data = await this.kpiService.getTotalInvoices(this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
@@ -194,7 +197,7 @@ export class DashboardController {
   @Get('kpi/pending-invoices')
   @RequirePermissions('DASHBOARD_VIEW')
   async getPendingInvoices(@Request() req: any): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
-    const data = await this.kpiService.getPendingInvoices(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/kpi/pending-invoices'));
+    const data = await this.kpiService.getPendingInvoices(this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
@@ -206,7 +209,7 @@ export class DashboardController {
   @Get('kpi/total-revenue')
   @RequirePermissions('DASHBOARD_VIEW')
   async getTotalRevenue(@Request() req: any): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
-    const data = await this.kpiService.getTotalRevenue(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/kpi/total-revenue'));
+    const data = await this.kpiService.getTotalRevenue(this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
@@ -218,7 +221,7 @@ export class DashboardController {
   @Get('kpi/pending-payments')
   @RequirePermissions('DASHBOARD_VIEW')
   async getPendingPayments(@Request() req: any): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
-    const data = await this.kpiService.getPendingPayments(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/kpi/pending-payments'));
+    const data = await this.kpiService.getPendingPayments(this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
@@ -230,19 +233,20 @@ export class DashboardController {
   @Get('kpi/receipts-today')
   @RequirePermissions('DASHBOARD_VIEW')
   async getReceiptsToday(@Request() req: any): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
-    const data = await this.kpiService.getReceiptsToday(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/kpi/receipts-today'));
+    const data = await this.kpiService.getReceiptsToday(this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
   /**
    * GET /dashboard/kpi/active-users
-   * Get active users count
+   * Active Accounts: accounts whose status is Active (account status, not logins or recent activity)
    * Dashboard APIs are read-only and do not modify business logic
    */
   @Get('kpi/active-users')
   @RequirePermissions('DASHBOARD_VIEW')
-  async getActiveUsers(): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
-    const data = await this.kpiService.getActiveUsers();
+  async getActiveUsers(@Request() req: any): Promise<{ success: boolean; data: DashboardKpiResponseDto }> {
+    // A customer is always limited to its own company, whatever the rollout mode (customerScope); only the platform SuperAdmin counts every company.
+    const data = await this.kpiService.getActiveAccounts(this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
@@ -271,7 +275,7 @@ export class DashboardController {
   @Get('chart/monthly-revenue')
   @RequirePermissions('DASHBOARD_VIEW')
   async getMonthlyRevenue(@Request() req: any): Promise<{ success: boolean; data: DashboardChartResponseDto }> {
-    const data = await this.chartService.getMonthlyRevenue(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/chart/monthly-revenue'));
+    const data = await this.chartService.getMonthlyRevenue(this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
@@ -283,7 +287,7 @@ export class DashboardController {
   @Get('chart/payment-status')
   @RequirePermissions('DASHBOARD_VIEW')
   async getPaymentStatus(@Request() req: any): Promise<{ success: boolean; data: DashboardChartResponseDto }> {
-    const data = await this.chartService.getPaymentStatus(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/chart/payment-status'));
+    const data = await this.chartService.getPaymentStatus(this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
@@ -295,7 +299,7 @@ export class DashboardController {
   @Get('chart/invoice-aging')
   @RequirePermissions('DASHBOARD_VIEW')
   async getInvoiceAging(@Request() req: any): Promise<{ success: boolean; data: DashboardChartResponseDto }> {
-    const data = await this.chartService.getInvoiceAging(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/chart/invoice-aging'));
+    const data = await this.chartService.getInvoiceAging(this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
@@ -351,7 +355,7 @@ export class DashboardController {
     @Query('limit') limit?: string,
     @Request() req?: any,
   ): Promise<{ success: boolean; data: DashboardTableResponseDto }> {
-    const data = await this.tableService.getRecentInvoices(limit ? parseInt(limit, 10) : 10, await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/table/recent-invoices'));
+    const data = await this.tableService.getRecentInvoices(limit ? parseInt(limit, 10) : 10, this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
@@ -366,7 +370,7 @@ export class DashboardController {
     @Query('limit') limit?: string,
     @Request() req?: any,
   ): Promise<{ success: boolean; data: DashboardTableResponseDto }> {
-    const data = await this.tableService.getRecentPayments(limit ? parseInt(limit, 10) : 10, await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/table/recent-payments'));
+    const data = await this.tableService.getRecentPayments(limit ? parseInt(limit, 10) : 10, this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
@@ -381,7 +385,7 @@ export class DashboardController {
     @Query('limit') limit?: string,
     @Request() req?: any,
   ): Promise<{ success: boolean; data: DashboardTableResponseDto }> {
-    const data = await this.tableService.getPendingReceipts(limit ? parseInt(limit, 10) : 10, await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/table/pending-receipts'));
+    const data = await this.tableService.getPendingReceipts(limit ? parseInt(limit, 10) : 10, this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
@@ -426,7 +430,7 @@ export class DashboardController {
   @Get('tasks/pending-approvals')
   @RequirePermissions('DASHBOARD_VIEW')
   async getPendingApprovals(@Request() req: any): Promise<{ success: boolean; data: any[] }> {
-    const data = await this.taskService.getPendingApprovals(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/tasks/pending-approvals'));
+    const data = await this.taskService.getPendingApprovals(this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 
@@ -450,7 +454,7 @@ export class DashboardController {
   @Get('alerts/payment-overdue')
   @RequirePermissions('DASHBOARD_VIEW')
   async getPaymentOverdueAlerts(@Request() req: any): Promise<{ success: boolean; data: any[] }> {
-    const data = await this.taskService.getPaymentOverdueAlerts(await this.entitlements.resolveTenant(req?.user, undefined, 'GET /dashboard/alerts/payment-overdue'));
+    const data = await this.taskService.getPaymentOverdueAlerts(this.entitlements.customerScope(req?.user));
     return { success: true, data };
   }
 

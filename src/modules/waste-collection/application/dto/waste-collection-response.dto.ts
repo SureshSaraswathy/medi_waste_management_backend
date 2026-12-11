@@ -43,6 +43,19 @@ export class WasteCollectionResponseDto {
   @IsOptional()
   notes?: string | null;
 
+  /** Read-only, only on records saved by Bulk Collection: the batch id, its ORIGINAL total (KG) and ORIGINAL barcode count. */
+  @IsUUID()
+  @IsOptional()
+  batchId?: string;
+
+  @IsNumber()
+  @IsOptional()
+  batchTotal?: number;
+
+  @IsNumber()
+  @IsOptional()
+  batchCount?: number;
+
   @IsUUID()
   @IsOptional()
   createdBy?: string | null;

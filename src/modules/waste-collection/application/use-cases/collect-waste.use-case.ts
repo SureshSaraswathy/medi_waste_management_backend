@@ -3,6 +3,7 @@ import { IWasteCollectionRepository, WASTE_COLLECTION_REPOSITORY_TOKEN } from '.
 import { WasteCollection } from '../../domain/entities/waste-collection.domain.entity';
 import { WasteCollectionNotFoundException, WasteCollectionReadOnlyException } from '../../domain/exceptions/waste-collection.exceptions';
 import { CollectionStatus } from '../../infrastructure/transaction/waste-collection.entity';
+import { centsToKg, parseWeightToCents } from '../services/bulk-weight.util';
 
 @Injectable()
 export class CollectWasteUseCase {
@@ -16,6 +17,9 @@ export class CollectWasteUseCase {
     weightKg: number,
     collectedBy: string,
   ): Promise<WasteCollection> {
+    // Same weight rule as Edit: this endpoint is what the Edit Waste Collection screen calls.
+    const validWeightKg = Number(centsToKg(parseWeightToCents(weightKg)));
+
     const wasteCollection = await this.wasteCollectionRepository.findById(wasteCollectionId);
     if (!wasteCollection) {
       throw new WasteCollectionNotFoundException(wasteCollectionId);
@@ -27,7 +31,7 @@ export class CollectWasteUseCase {
     }
 
     // Mark as collected with weight
-    wasteCollection.markAsCollected(collectedBy, weightKg);
+    wasteCollection.markAsCollected(collectedBy, validWeightKg);
 
     return this.wasteCollectionRepository.update(wasteCollectionId, wasteCollection);
   }
